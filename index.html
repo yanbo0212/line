@@ -9,6 +9,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%2306c755'/%3E%3Ccircle cx='50' cy='50' r='30' fill='none' stroke='white' stroke-width='7'/%3E%3Cpath d='M50 32v18l12 8' fill='none' stroke='white' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%2306c755'/%3E%3Ccircle cx='50' cy='50' r='30' fill='none' stroke='white' stroke-width='7'/%3E%3Cpath d='M50 32v18l12 8' fill='none' stroke='white' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <script src="https://cdn.tailwindcss.com"></script>
+  <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
@@ -41,7 +42,7 @@
       </div>
       <div class="min-w-0">
         <h1 class="text-lg font-bold tracking-wide leading-tight">員工線上差勤系統</h1>
-        <p id="authBadge" class="text-xs text-emerald-100 mt-0.5 truncate">裝置防代打卡初始化中...</p>
+        <p id="authBadge" class="text-xs text-emerald-100 mt-0.5 truncate">LINE ID 綁定初始化中...</p>
       </div>
     </div>
   </header>
@@ -101,7 +102,7 @@
         <div>
           <label class="block text-xs font-semibold text-slate-500 mb-1">員工姓名 *</label>
           <input id="empName" type="text" placeholder="請輸入真實姓名" class="w-full border border-slate-200 bg-slate-50/50 rounded-xl px-3 py-2 text-sm focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none read-only:bg-slate-100 read-only:text-slate-600">
-          <p id="bindHint" class="text-[11px] text-slate-400 mt-1">首次打卡後將寫入本機雙重備援，請固定使用同一個瀏覽器。</p>
+          <p id="bindHint" class="text-[11px] text-slate-400 mt-1">首次打卡後將綁定您的 LINE 帳號，請透過 LINE 開啟使用。</p>
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-500 mb-1">審核結果通知信箱（自訂）</label>
@@ -251,7 +252,7 @@
       </button>
     </section>
 
-    <!-- 分頁 4：主管審核、換機重設綁定與月報表 -->
+    <!-- 分頁 4：主管審核、重設綁定與月報表 -->
     <section id="panel-manager" class="hidden space-y-4">
       <div id="mgrAuthCard" class="bg-white rounded-2xl shadow-sm border border-indigo-100 p-5 space-y-3">
         <div class="flex items-center gap-2.5">
@@ -305,8 +306,8 @@
         <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 space-y-3">
           <div class="flex items-center justify-between">
             <div>
-              <h2 class="text-base font-bold text-slate-800">員工裝置綁定管理</h2>
-              <p class="text-xs text-slate-500">員工更換手機或瀏覽器時可重設綁定，下次打卡將自動綁定新裝置。</p>
+              <h2 class="text-base font-bold text-slate-800">員工 LINE 綁定管理</h2>
+              <p class="text-xs text-slate-500">員工更換 LINE 帳號或需重新綁定時可重設，下次打卡將自動綁定目前 LINE ID。</p>
             </div>
             <button onclick="loadEmployeeBindings()" class="btn-press inline-flex items-center gap-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3 py-1.5 rounded-xl shrink-0">
               重新整理
@@ -333,46 +334,20 @@
   </main>
 
   <script>
-    const DEVICE_STORAGE_KEY = 'ATT_DEVICE_UUID';
+    const LIFF_ID = '2012935000-Bjlhk2p3'; // 請替換為你的 LINE LIFF ID
     const EMAIL_STORAGE_KEY = 'ATT_EMP_EMAIL';
-    const UUID_REGEX = /^DEV-[A-Za-z0-9-]+$/;
 
     let appConfig = {};
     let currentAuthId = '';
-    let deviceUuid = '';
+    let lineUserId = '';
+    let lineDisplayName = '';
     let currentCoords = null;
-    let storagePersistent = true;
     let verifiedSupervisorPin = '';
-
-    function cookieGet(name) {
-      try {
-        const prefix = encodeURIComponent(name) + '=';
-        const parts = document.cookie ? document.cookie.split(';') : [];
-        for (let i = 0; i < parts.length; i++) {
-          const item = parts[i].trim();
-          if (item.indexOf(prefix) === 0) {
-            return decodeURIComponent(item.substring(prefix.length));
-          }
-        }
-      } catch (e) {}
-      return '';
-    }
-
-    function cookieSet(name, value, days = 400) {
-      try {
-        const maxAge = days * 24 * 60 * 60;
-        document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; max-age=${maxAge}; path=/; SameSite=Lax; Secure`;
-        return true;
-      } catch (e) {
-        return false;
-      }
-    }
 
     function storageGet(key) {
       try {
         return window.localStorage.getItem(key) || '';
       } catch (e) {
-        storagePersistent = false;
         return '';
       }
     }
@@ -382,29 +357,47 @@
         window.localStorage.setItem(key, val);
         return true;
       } catch (e) {
-        storagePersistent = false;
         return false;
       }
     }
 
-    function getDeviceUuid() {
-      const fromLs = storageGet(DEVICE_STORAGE_KEY).trim();
-      const fromCookie = cookieGet(DEVICE_STORAGE_KEY).trim();
-
-      let uuid = '';
-      if (fromLs && UUID_REGEX.test(fromLs)) {
-        uuid = fromLs;
-      } else if (fromCookie && UUID_REGEX.test(fromCookie)) {
-        uuid = fromCookie;
-      } else {
-        uuid = 'DEV-' + ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c =>
-          (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)
-        );
+    async function initLineAuth() {
+      const badge = document.getElementById('authBadge');
+      if (!window.liff) {
+        badge.textContent = '⚠️ LINE LIFF SDK 載入失敗';
+        return '';
       }
 
-      storageSet(DEVICE_STORAGE_KEY, uuid);
-      cookieSet(DEVICE_STORAGE_KEY, uuid);
-      return uuid;
+      try {
+        await liff.init({ liffId: LIFF_ID });
+
+        if (!liff.isLoggedIn()) {
+          if (liff.isInClient()) {
+            liff.login();
+            return '';
+          }
+          badge.textContent = '⚠️ 請先登入 LINE 帳號以取得 LINE ID';
+          showToast('尚未登入 LINE 帳號，請透過 LINE 開啟此頁面或登入 LINE。', 'warn');
+          return '';
+        }
+
+        const profile = await liff.getProfile();
+        lineUserId = (profile && profile.userId) ? String(profile.userId).trim() : '';
+        lineDisplayName = (profile && profile.displayName) ? String(profile.displayName).trim() : '';
+
+        if (!lineUserId) {
+          badge.textContent = '⚠️ 無法取得 LINE ID';
+          return '';
+        }
+
+        badge.textContent = `LINE ID 綁定已啟用（${lineUserId.slice(0, 10)}...）`;
+        return lineUserId;
+      } catch (err) {
+        console.error('LIFF init error:', err);
+        badge.textContent = '⚠️ LINE ID 初始化失敗';
+        showToast('LINE ID 驗證初始化失敗，請確認 LIFF 設定與網路狀態。', 'error');
+        return '';
+      }
     }
 
     function lockEmployeeNameInput(locked, hintText) {
@@ -525,6 +518,13 @@
     }
 
     function refreshEmployeeProfile() {
+      if (!lineUserId) {
+        lockEmployeeNameInput(false, '請先完成 LINE 登入以取得 LINE ID。');
+        renderRecentLogs([]);
+        updateExpectedOutFromLogs([], appConfig);
+        return;
+      }
+
       google.script.run.withSuccessHandler(res => {
         if (res && res.employee) {
           if (!document.getElementById('empName').value) {
@@ -535,7 +535,7 @@
           }
           lockEmployeeNameInput(
             true,
-            `已綁定「${res.employee.name}」（${deviceUuid.slice(0, 12)}...），iOS 請固定用同一個瀏覽器或捷徑開啟。`
+            `已綁定「${res.employee.name}」（LINE ID：${lineUserId.slice(0, 10)}...）。`
           );
         } else {
           const savedEmail = storageGet(EMAIL_STORAGE_KEY);
@@ -543,25 +543,19 @@
             document.getElementById('empEmail').value = savedEmail;
           }
           const rebindNote = res && res.pendingRebindName
-            ? `｜偵測到「${res.pendingRebindName}」已重設綁定，輸入姓名即可重新綁定此裝置`
-            : '｜首次打卡將寫入本機雙重備援';
-          lockEmployeeNameInput(
-            false,
-            storagePersistent
-              ? `尚未綁定此裝置${rebindNote}。`
-              : '⚠️ 偵測到無痕或受限儲存模式，建議改用一般瀏覽模式以維持裝置綁定。'
-          );
+            ? `｜偵測到「${res.pendingRebindName}」已重設綁定，輸入姓名即可重新綁定此 LINE 帳號`
+            : '｜首次打卡將綁定您的 LINE ID';
+          lockEmployeeNameInput(false, `尚未綁定此 LINE 帳號${rebindNote}。`);
         }
         renderRecentLogs(res ? res.recentLogs : []);
         updateExpectedOutFromLogs(res ? res.recentLogs : [], appConfig);
-      }).getEmployeeProfile(deviceUuid, currentAuthId);
+      }).getEmployeeProfile(lineUserId, currentAuthId);
     }
 
-    function initApp() {
+    async function initApp() {
       startClock();
-      deviceUuid = getDeviceUuid();
-      currentAuthId = deviceUuid;
-      document.getElementById('authBadge').textContent = `裝置雙重防代打卡已啟用（${deviceUuid.slice(0, 12)}...）`;
+      const uid = await initLineAuth();
+      currentAuthId = uid;
       refreshGPS();
 
       const d = new Date();
@@ -679,6 +673,7 @@
     }
 
     function handleClock(type) {
+      if (!lineUserId) return showToast('尚未取得 LINE ID，請先登入 LINE 後再打卡', 'error');
       const name = document.getElementById('empName').value.trim();
       const email = document.getElementById('empEmail').value.trim();
       if (!name) return showToast('請先輸入員工姓名', 'error');
@@ -705,13 +700,17 @@
         document.getElementById('clockNote').value = '';
         refreshEmployeeProfile();
       }).submitClockIn({
-        name, email, type, authId: deviceUuid, deviceUuid,
+        name, email, type,
+        authId: lineUserId,
+        lineUserId,
+        lineDisplayName,
         lat: currentCoords.lat, lng: currentCoords.lng,
         note: document.getElementById('clockNote').value.trim()
       });
     }
 
     function handleLeave() {
+      if (!lineUserId) return showToast('尚未取得 LINE ID，請先登入 LINE 後再申請', 'error');
       const name = document.getElementById('empName').value.trim();
       const email = document.getElementById('empEmail').value.trim();
       const startTime = document.getElementById('leaveStart').value.replace('T', ' ');
@@ -738,7 +737,10 @@
           refreshEmployeeProfile();
         }
       }).submitLeaveRequest({
-        name, email, authId: deviceUuid, deviceUuid,
+        name, email,
+        authId: lineUserId,
+        lineUserId,
+        lineDisplayName,
         leaveType: document.getElementById('leaveType').value,
         startTime, endTime,
         days: days,
@@ -747,6 +749,7 @@
     }
 
     function handleMissed() {
+      if (!lineUserId) return showToast('尚未取得 LINE ID，請先登入 LINE 後再申請', 'error');
       const name = document.getElementById('empName').value.trim();
       const email = document.getElementById('empEmail').value.trim();
       const date = document.getElementById('missedDate').value;
@@ -763,7 +766,10 @@
           refreshEmployeeProfile();
         }
       }).submitMissedPunch({
-        name, email, authId: deviceUuid, deviceUuid,
+        name, email,
+        authId: lineUserId,
+        lineUserId,
+        lineDisplayName,
         date, time,
         punchType: document.getElementById('missedType').value,
         reason
@@ -843,7 +849,7 @@
                   <span class="font-bold text-slate-800">${emp.name}</span>
                   <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${badgeClass}">${emp.status}</span>
                 </div>
-                <div class="text-xs text-slate-500 mt-0.5 truncate">裝置：${emp.devicePreview}｜更新：${emp.updatedAt || '-'}</div>
+                <div class="text-xs text-slate-500 mt-0.5 truncate">LINE ID：${emp.devicePreview}｜更新：${emp.updatedAt || '-'}</div>
               </div>
               <button onclick="handleResetBinding('${String(emp.name).replace(/'/g, "\\'")}')" class="btn-press bg-white border border-amber-300 hover:bg-amber-50 text-amber-800 text-xs font-bold px-3 py-2 rounded-xl shrink-0">
                 重設綁定
@@ -854,7 +860,7 @@
     }
 
     function handleResetBinding(targetName) {
-      if (!confirm(`確定要重設「${targetName}」的裝置綁定嗎？重設後該員工於新裝置或瀏覽器首次打卡將自動重新綁定。`)) {
+      if (!confirm(`確定要重設「${targetName}」的 LINE 綁定嗎？重設後該員工下次打卡將自動重新綁定目前 LINE 帳號。`)) {
         return;
       }
       showToast(`正在重設「${targetName}」的綁定...`, 'ok');
