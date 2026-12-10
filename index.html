@@ -193,37 +193,50 @@
         </div>
         <h2 class="text-base font-bold text-slate-800">線上請假申請</h2>
       </div>
+
       <div>
         <label class="block text-xs font-semibold text-slate-600 mb-1">假別</label>
         <select id="leaveType" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm bg-slate-50/50">
           <option>特休</option><option>事假</option><option>病假</option><option>公假</option><option>婚假</option><option>喪假</option>
         </select>
       </div>
-      <div class="grid grid-cols-2 gap-3">
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">開始時間</label>
-          <input id="leaveStart" type="datetime-local" onchange="autoEstimateLeaveDays()" class="w-full border border-slate-200 rounded-xl px-2 py-2 text-sm bg-slate-50/50">
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="bg-slate-50/70 border border-slate-200/80 rounded-xl p-2.5 space-y-2">
+          <label class="block text-xs font-semibold text-slate-700">開始日期與時段 *</label>
+          <input id="leaveStartDate" type="date" class="w-full border border-slate-200 bg-white rounded-xl px-2.5 py-2 text-sm">
+          <select id="leaveStartPeriod" class="w-full border border-slate-200 bg-white rounded-xl px-2.5 py-2 text-sm">
+            <option value="full">全天（1.0 日）</option>
+            <option value="half">半天（0.5 日）</option>
+          </select>
         </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">結束時間</label>
-          <input id="leaveEnd" type="datetime-local" onchange="autoEstimateLeaveDays()" class="w-full border border-slate-200 rounded-xl px-2 py-2 text-sm bg-slate-50/50">
+
+        <div class="bg-slate-50/70 border border-slate-200/80 rounded-xl p-2.5 space-y-2">
+          <label class="block text-xs font-semibold text-slate-700">結束日期與時段 *</label>
+          <input id="leaveEndDate" type="date" class="w-full border border-slate-200 bg-white rounded-xl px-2.5 py-2 text-sm">
+          <select id="leaveEndPeriod" class="w-full border border-slate-200 bg-white rounded-xl px-2.5 py-2 text-sm">
+            <option value="full">全天（1.0 日）</option>
+            <option value="half">半天（0.5 日）</option>
+          </select>
         </div>
       </div>
+
       <div>
         <div class="flex items-center justify-between mb-1">
           <label class="block text-xs font-semibold text-slate-600">請假天數（日，最少 0.5 日）*</label>
-          <span id="leaveEstimateHint" class="text-[11px] text-sky-600 hidden"></span>
+          <button type="button" onclick="autoEstimateLeaveDays(true)" class="text-[11px] text-sky-600 hover:underline font-medium">
+            依日期時段重算
+          </button>
         </div>
-        <input id="leaveDays" type="number" step="0.5" min="0.5" value="0.5" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm bg-slate-50/50">
-        <div class="flex gap-2 mt-2">
-          <button type="button" onclick="setLeaveDays(0.5)" class="px-2.5 py-1 text-xs rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">0.5 日（半天）</button>
-          <button type="button" onclick="setLeaveDays(1)" class="px-2.5 py-1 text-xs rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">1 日（全天）</button>
-        </div>
+        <input id="leaveDays" type="number" step="0.5" min="0.5" value="0.5" oninput="onManualLeaveDaysInput()" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm bg-slate-50/50 font-semibold text-slate-800">
+        <p id="leaveEstimateHint" class="text-[11px] text-sky-700 bg-sky-50 border border-sky-100 rounded-lg px-2.5 py-1.5 mt-1.5 hidden"></p>
       </div>
+
       <div>
         <label class="block text-xs font-semibold text-slate-600 mb-1">請假事由 *</label>
         <textarea id="leaveReason" rows="3" placeholder="請簡述請假原因" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm bg-slate-50/50"></textarea>
       </div>
+
       <button id="btnSubmitLeave" type="button" onclick="handleLeave()" class="btn-press w-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white font-bold py-3.5 rounded-2xl shadow-md shadow-sky-200 flex items-center justify-center gap-2">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"></path>
@@ -364,6 +377,7 @@
     let verifiedSupervisorPin = '';
     let isSubmittingAction = false;
     let isLoggingInLine = false;
+    let isLeaveDaysManualOverride = false;
 
     function apiGet(apiName, params = {}) {
       if (!GAS_API_URL || GAS_API_URL.includes('REPLACE_WITH_YOUR_DEPLOYMENT_ID')) {
@@ -562,38 +576,135 @@
       }
     }
 
-    function setLeaveDays(days) {
-      document.getElementById('leaveDays').value = Number(days).toFixed(1);
-      const hintEl = document.getElementById('leaveEstimateHint');
-      if (hintEl) hintEl.classList.add('hidden');
+    function parseDateOnlyToUtcDay_(dateStr) {
+      const m = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return null;
+      const y = Number(m[1]);
+      const mo = Number(m[2]) - 1;
+      const d = Number(m[3]);
+      const dt = new Date(Date.UTC(y, mo, d));
+      if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo || dt.getUTCDate() !== d) {
+        return null;
+      }
+      return dt;
     }
 
-    function autoEstimateLeaveDays() {
-      const startVal = document.getElementById('leaveStart').value;
-      const endVal = document.getElementById('leaveEnd').value;
+    function onManualLeaveDaysInput() {
+      isLeaveDaysManualOverride = true;
       const hintEl = document.getElementById('leaveEstimateHint');
-      if (!startVal || !endVal) {
-        if (hintEl) hintEl.classList.add('hidden');
-        return;
-      }
-      const startMs = new Date(startVal).getTime();
-      const endMs = new Date(endVal).getTime();
-      if (isNaN(startMs) || isNaN(endMs) || endMs <= startMs) {
-        if (hintEl) hintEl.classList.add('hidden');
-        return;
-      }
-
-      const diffHours = (endMs - startMs) / (1000 * 3600);
-      const minDays = Number(appConfig.minLeaveDays ?? 0.5);
-      // 假設每日基準工時 8 小時，以 0.5 日（4 小時）為最小單位估算
-      const rawDays = diffHours / 8;
-      const steppedDays = Math.max(minDays, Math.round(rawDays * 2) / 2);
-
-      document.getElementById('leaveDays').value = steppedDays.toFixed(1);
       if (hintEl) {
-        hintEl.textContent = `已依區間（約 ${diffHours.toFixed(1)} 小時）估算 ${steppedDays.toFixed(1)} 日`;
+        const v = Number(document.getElementById('leaveDays').value);
+        if (!isNaN(v) && v > 0) {
+          hintEl.textContent = `已手動調整為 ${v.toFixed(1)} 日`;
+          hintEl.classList.remove('hidden');
+        }
+      }
+    }
+
+    /**
+     * 依開始日期/時段與結束日期/時段計算請假天數（以日為單位，最小 0.5 日）
+     */
+    function calculateLeaveDaysFromDates_(startDateStr, startPeriod, endDateStr, endPeriod, minDays) {
+      const startDt = parseDateOnlyToUtcDay_(startDateStr);
+      const endDt = parseDateOnlyToUtcDay_(endDateStr);
+      if (!startDt || !endDt) {
+        return { valid: false, message: '' };
+      }
+      if (endDt.getTime() < startDt.getTime()) {
+        return { valid: false, message: '⚠️ 結束日期不可早於開始日期' };
+      }
+
+      const startVal = startPeriod === 'half' ? 0.5 : 1.0;
+      const endVal = endPeriod === 'half' ? 0.5 : 1.0;
+      const dayDiff = Math.round((endDt.getTime() - startDt.getTime()) / (24 * 3600 * 1000));
+
+      let totalDays = 0;
+      let detailDesc = '';
+
+      if (dayDiff === 0) {
+        // 同一天請假
+        if (startPeriod === 'full' && endPeriod === 'full') {
+          totalDays = 1.0;
+          detailDesc = '單日全天';
+        } else {
+          totalDays = 0.5;
+          detailDesc = '單日半天';
+        }
+      } else {
+        // 跨天請假：首日依開始時段、末日依結束時段、中間天數皆為 1.0 日
+        const middleDays = Math.max(0, dayDiff - 1);
+        totalDays = startVal + middleDays + endVal;
+        const startLabel = startPeriod === 'half' ? '半天(0.5)' : '全天(1.0)';
+        const endLabel = endPeriod === 'half' ? '半天(0.5)' : '全天(1.0)';
+        detailDesc = middleDays > 0
+          ? `起日${startLabel} + 中間${middleDays}日 + 迄日${endLabel}`
+          : `起日${startLabel} + 迄日${endLabel}`;
+      }
+
+      totalDays = Math.max(minDays, Math.round(totalDays * 10) / 10);
+      return {
+        valid: true,
+        days: totalDays,
+        detailDesc
+      };
+    }
+
+    function autoEstimateLeaveDays(forceOverride = false) {
+      const startDateEl = document.getElementById('leaveStartDate');
+      const endDateEl = document.getElementById('leaveEndDate');
+      const startPeriodEl = document.getElementById('leaveStartPeriod');
+      const endPeriodEl = document.getElementById('leaveEndPeriod');
+      const daysEl = document.getElementById('leaveDays');
+      const hintEl = document.getElementById('leaveEstimateHint');
+
+      if (!startDateEl || !endDateEl || !daysEl) return;
+
+      const sDate = startDateEl.value;
+      const eDate = endDateEl.value;
+      const sPeriod = startPeriodEl ? startPeriodEl.value : 'full';
+      const ePeriod = endPeriodEl ? endPeriodEl.value : 'full';
+
+      if (!sDate || !eDate) {
+        if (hintEl) hintEl.classList.add('hidden');
+        return;
+      }
+
+      const minDays = Number(appConfig.minLeaveDays ?? 0.5);
+      const calc = calculateLeaveDaysFromDates_(sDate, sPeriod, eDate, ePeriod, minDays);
+
+      if (!calc.valid) {
+        if (hintEl && calc.message) {
+          hintEl.textContent = calc.message;
+          hintEl.classList.remove('hidden');
+        } else if (hintEl) {
+          hintEl.classList.add('hidden');
+        }
+        return;
+      }
+
+      if (!isLeaveDaysManualOverride || forceOverride) {
+        daysEl.value = calc.days.toFixed(1);
+        isLeaveDaysManualOverride = false;
+      }
+
+      if (hintEl) {
+        hintEl.textContent = `${calc.detailDesc} → 自動計算 ${calc.days.toFixed(1)} 日`;
         hintEl.classList.remove('hidden');
       }
+    }
+
+    function bindLeaveAutoCalcEvents() {
+      const controls = [
+        document.getElementById('leaveStartDate'),
+        document.getElementById('leaveStartPeriod'),
+        document.getElementById('leaveEndDate'),
+        document.getElementById('leaveEndPeriod')
+      ];
+      controls.forEach(el => {
+        if (!el) return;
+        el.addEventListener('change', () => autoEstimateLeaveDays(true));
+        el.addEventListener('input', () => autoEstimateLeaveDays(true));
+      });
     }
 
     function startClock() {
@@ -660,7 +771,7 @@
       const reqHours = Math.max(0, (endMinTotal - startMinTotal) / 60);
 
       document.getElementById('shiftRuleInfo').innerHTML =
-        `基準 <strong>${sh}:${sm}</strong> 上班、<strong>${eh}:${em}</strong> 下班（應出勤 <strong>${reqHours}</strong> 小時），提早以 <strong>${earliestStr}</strong> 為最早計算基準，遲到寬限 <strong>${lateGrace} 分鐘</strong>（逾時標示<strong>「已遲到」</strong>並依實際時間計算），下班需補足應出勤時數。`;
+        `基準 <strong>${sh}:${sm}</strong> 上班、<strong>${eh}:${em}</strong> 下班（應出勤 <strong>${reqHours}</strong> 小時），提早以 <strong>${earliestStr}</strong> 為最早計算基準，遲到寬限 <strong>${lateGrace} 分鐘</strong>（逾 09:00:59 標示<strong>「已遲到」</strong>並依實際時間計算），下班需補足應出勤時數。`;
     }
 
     function updateExpectedOutFromLogs(logs, cfg) {
@@ -763,6 +874,7 @@
     async function initApp() {
       startClock();
       refreshGPS();
+      bindLeaveAutoCalcEvents();
 
       const d = new Date();
       d.setMonth(d.getMonth() - 1);
@@ -946,23 +1058,31 @@
       if (!lineUserId) return showToast('尚未取得 LINE ID，請先使用 LINE 登入後再申請', 'error', true);
       const name = document.getElementById('empName').value.trim();
       const email = document.getElementById('empEmail').value.trim();
-      const rawStart = document.getElementById('leaveStart').value;
-      const rawEnd = document.getElementById('leaveEnd').value;
-      const startTime = rawStart.replace('T', ' ');
-      const endTime = rawEnd.replace('T', ' ');
+      const startDateStr = document.getElementById('leaveStartDate').value;
+      const endDateStr = document.getElementById('leaveEndDate').value;
+      const startPeriod = document.getElementById('leaveStartPeriod').value;
+      const endPeriod = document.getElementById('leaveEndPeriod').value;
       const days = Number(document.getElementById('leaveDays').value);
       const minDays = Number(appConfig.minLeaveDays ?? 0.5);
       const reason = document.getElementById('leaveReason').value.trim();
 
-      if (!name || !email || !startTime || !endTime || !reason) {
-        return showToast('請完整填寫姓名、通知信箱、請假時間與事由', 'error');
+      if (!name || !email || !startDateStr || !endDateStr || !reason) {
+        return showToast('請完整填寫姓名、通知信箱、開始/結束日期與事由', 'error');
       }
-      if (new Date(rawEnd).getTime() <= new Date(rawStart).getTime()) {
-        return showToast('結束時間必須晚於開始時間', 'error');
+
+      const startDt = parseDateOnlyToUtcDay_(startDateStr);
+      const endDt = parseDateOnlyToUtcDay_(endDateStr);
+      if (!startDt || !endDt || endDt.getTime() < startDt.getTime()) {
+        return showToast('結束日期不可早於開始日期', 'error');
       }
       if (isNaN(days) || days < minDays) {
         return showToast(`請假天數最少為 ${minDays} 日`, 'error');
       }
+
+      const startLabel = startPeriod === 'half' ? '半天' : '全天';
+      const endLabel = endPeriod === 'half' ? '半天' : '全天';
+      const startTime = `${startDateStr} (${startLabel})`;
+      const endTime = `${endDateStr} (${endLabel})`;
 
       storageSet(EMAIL_STORAGE_KEY, email);
       setBusyState(true, ['btnSubmitLeave']);
@@ -976,7 +1096,8 @@
             lineUserId,
             lineDisplayName,
             leaveType: document.getElementById('leaveType').value,
-            startTime, endTime,
+            startTime,
+            endTime,
             days: days,
             reason
           }
@@ -984,7 +1105,12 @@
         setBusyState(false, ['btnSubmitLeave']);
         showToast(res && res.message ? res.message : '處理完成', !(res && res.success) ? 'error' : 'ok');
         if (res && res.success) {
+          isLeaveDaysManualOverride = false;
           document.getElementById('leaveReason').value = '';
+          document.getElementById('leaveStartDate').value = '';
+          document.getElementById('leaveEndDate').value = '';
+          document.getElementById('leaveStartPeriod').value = 'full';
+          document.getElementById('leaveEndPeriod').value = 'full';
           document.getElementById('leaveDays').value = minDays.toFixed(1);
           const hintEl = document.getElementById('leaveEstimateHint');
           if (hintEl) hintEl.classList.add('hidden');
