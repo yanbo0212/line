@@ -1,489 +1,1028 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-TW">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LINE GPS 打卡系統</title>
-  <!-- 引入 LINE LIFF SDK v2 -->
-  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <meta charset="UTF-8">
+  <title>員工線上差勤系統</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="線上打卡">
+  <meta name="theme-color" content="#06c755">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%2306c755'/%3E%3Ccircle cx='50' cy='50' r='30' fill='none' stroke='white' stroke-width='7'/%3E%3Cpath d='M50 32v18l12 8' fill='none' stroke='white' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%2306c755'/%3E%3Ccircle cx='50' cy='50' r='30' fill='none' stroke='white' stroke-width='7'/%3E%3Cpath d='M50 32v18l12 8' fill='none' stroke='white' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <style>
-    :root {
-      --line-green: #06c755;
-      --line-green-dark: #05b04b;
-      --bg-color: #f4f6f8;
-      --card-bg: #ffffff;
-      --text-main: #1f2937;
-      --text-muted: #6b7280;
-      --border-color: #e5e7eb;
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
-      background-color: var(--bg-color);
-      color: var(--text-main);
-      padding: 20px 16px;
-      display: flex;
-      justify-content: center;
-      align-items: flex-start;
-      min-height: 100vh;
+      background: #f1f5f9;
+      -webkit-tap-highlight-color: transparent;
     }
-
-    .container {
-      width: 100%;
-      max-width: 420px;
-      background: var(--card-bg);
-      border-radius: 16px;
-      padding: 24px 20px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+    .nav-tile { transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
+    .nav-tile:active { transform: scale(0.95); }
+    .nav-tile-active {
+      background: #ffffff;
+      box-shadow: 0 8px 20px -6px rgba(6, 199, 85, 0.28);
+      border-color: #06c755 !important;
+      transform: translateY(-2px);
     }
-
-    .header {
-      text-align: center;
-      margin-bottom: 20px;
-    }
-
-    .header h1 {
-      font-size: 20px;
-      font-weight: 700;
-      margin-bottom: 6px;
-    }
-
-    .clock-box {
-      font-size: 28px;
-      font-weight: 700;
-      letter-spacing: 1px;
-      color: var(--line-green-dark);
-      margin-top: 6px;
-    }
-
-    .date-box {
-      font-size: 13px;
-      color: var(--text-muted);
-    }
-
-    .info-card {
-      background: #f9fafb;
-      border: 1px solid var(--border-color);
-      border-radius: 12px;
-      padding: 14px;
-      margin-bottom: 16px;
-      font-size: 14px;
-    }
-
-    .info-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 8px;
-    }
-
-    .info-row:last-child {
-      margin-bottom: 0;
-    }
-
-    .info-label {
-      color: var(--text-muted);
-      font-size: 13px;
-    }
-
-    .info-value {
-      font-weight: 600;
-      text-align: right;
-      max-width: 65%;
-      word-break: break-all;
-    }
-
-    .register-box {
-      display: none;
-      background: #fffbeb;
-      border: 1px solid #fcd34d;
-      border-radius: 12px;
-      padding: 14px;
-      margin-bottom: 16px;
-    }
-
-    .register-box label {
-      display: block;
-      font-size: 13px;
-      font-weight: 600;
-      margin-bottom: 6px;
-      color: #92400e;
-    }
-
-    .register-box input {
-      width: 100%;
-      padding: 10px 12px;
-      border: 1px solid #d1d5db;
-      border-radius: 8px;
-      font-size: 15px;
-      outline: none;
-    }
-
-    .register-box input:focus {
-      border-color: var(--line-green);
-    }
-
-    .btn-group {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-      margin-bottom: 12px;
-    }
-
-    button {
-      border: none;
-      border-radius: 12px;
-      padding: 14px 12px;
-      font-size: 16px;
-      font-weight: 700;
-      cursor: pointer;
-      transition: transform 0.08s ease, opacity 0.2s ease;
-    }
-
-    button:active {
-      transform: scale(0.98);
-    }
-
-    button:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-
-    .btn-clock-in {
-      background-color: var(--line-green);
-      color: #ffffff;
-    }
-
-    .btn-clock-in:hover:not(:disabled) {
-      background-color: var(--line-green-dark);
-    }
-
-    .btn-clock-out {
-      background-color: #1f2937;
-      color: #ffffff;
-    }
-
-    .btn-clock-out:hover:not(:disabled) {
-      background-color: #111827;
-    }
-
-    .btn-refresh {
-      width: 100%;
-      background-color: #eef2f6;
-      color: #374151;
-      padding: 10px;
-      font-size: 13px;
-      font-weight: 600;
-      margin-bottom: 16px;
-    }
-
-    .result-box {
-      display: none;
-      border-radius: 12px;
-      padding: 14px;
-      font-size: 14px;
-      line-height: 1.5;
-      white-space: pre-line;
-    }
-
-    .result-success {
-      display: block;
-      background-color: #ecfdf5;
-      border: 1px solid #6ee7b7;
-      color: #065f46;
-    }
-
-    .result-error {
-      display: block;
-      background-color: #fef2f2;
-      border: 1px solid #fca5a5;
-      color: #991b1b;
-    }
-
-    .hint {
-      margin-top: 12px;
-      font-size: 12px;
-      color: var(--text-muted);
-      text-align: center;
-      line-height: 1.5;
-    }
+    .nav-tile-active .nav-label { color: #059669; font-weight: 700; }
+    .btn-press { transition: transform 0.15s ease, box-shadow 0.15s ease; }
+    .btn-press:active:not(:disabled) { transform: scale(0.96); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
   </style>
 </head>
-<body>
-  <div class="container">
-    <div class="header">
-      <h1>行動打卡系統</h1>
-      <div id="dateDisplay" class="date-box">載入日期中...</div>
-      <div id="clockDisplay" class="clock-box">--:--:--</div>
-    </div>
+<body class="pb-14">
 
-    <div class="info-card">
-      <div class="info-row">
-        <span class="info-label">LINE 暱稱</span>
-        <span id="lineNameDisplay" class="info-value">初始化中...</span>
+  <!-- 頂部漸層導覽列 -->
+  <header class="bg-gradient-to-r from-[#06c755] to-emerald-600 text-white shadow-lg sticky top-0 z-20">
+    <div class="max-w-xl mx-auto px-4 py-3.5 flex items-center gap-3">
+      <div class="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-sm flex items-center justify-center shadow-inner shrink-0">
+        <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9"></circle>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3 2"></path>
+        </svg>
       </div>
-      <div class="info-row">
-        <span class="info-label">GPS 座標</span>
-        <span id="gpsDisplay" class="info-value">定位中...</span>
-      </div>
-      <div class="info-row">
-        <span class="info-label">定位精準度</span>
-        <span id="accuracyDisplay" class="info-value">--</span>
+      <div class="min-w-0">
+        <h1 class="text-lg font-bold tracking-wide leading-tight">員工線上差勤系統</h1>
+        <p id="authBadge" class="text-xs text-emerald-100 mt-0.5 truncate">LINE ID 綁定初始化中...</p>
       </div>
     </div>
+  </header>
 
-    <!-- 若後端回傳尚未綁定姓名，顯示此欄位讓員工填寫一次 -->
-    <div id="registerBox" class="register-box">
-      <label for="employeeNameInput">首次打卡請輸入您的真實姓名（只需填寫一次）：</label>
-      <input type="text" id="employeeNameInput" placeholder="例如：王小明" />
-    </div>
+  <main class="max-w-xl mx-auto px-4 mt-4">
 
-    <div class="btn-group">
-      <button id="btnClockIn" class="btn-clock-in" onclick="submitPunch('上班')" disabled>
-        上班打卡
+    <!-- 4 大核心功能精美圖標按鈕區 -->
+    <nav class="grid grid-cols-4 gap-2.5 mb-4">
+      <button type="button" onclick="switchTab('clock')" id="tab-clock" class="nav-tile nav-tile-active bg-white/80 border-2 border-transparent rounded-2xl p-2.5 flex flex-col items-center justify-center shadow-sm">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-400 to-green-600 text-white flex items-center justify-center shadow-md shadow-emerald-200 mb-1.5">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6l4 2"></path>
+            <circle cx="12" cy="12" r="9"></circle>
+          </svg>
+        </div>
+        <span class="nav-label text-xs font-semibold text-slate-600">線上打卡</span>
       </button>
-      <button id="btnClockOut" class="btn-clock-out" onclick="submitPunch('下班')" disabled>
-        下班打卡
+
+      <button type="button" onclick="switchTab('leave')" id="tab-leave" class="nav-tile bg-white/80 border-2 border-transparent rounded-2xl p-2.5 flex flex-col items-center justify-center shadow-sm">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 text-white flex items-center justify-center shadow-md shadow-sky-200 mb-1.5">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <rect x="3" y="4" width="18" height="17" rx="3"></rect>
+            <path stroke-linecap="round" d="M8 2v4M16 2v4M3 10h18"></path>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 15l2 2 4-4"></path>
+          </svg>
+        </div>
+        <span class="nav-label text-xs font-semibold text-slate-600">請假申請</span>
       </button>
-    </div>
 
-    <button id="btnRefreshGps" class="btn-refresh" onclick="fetchGpsLocation()">
-      重新抓取 GPS 定位
-    </button>
+      <button type="button" onclick="switchTab('missed')" id="tab-missed" class="nav-tile bg-white/80 border-2 border-transparent rounded-2xl p-2.5 flex flex-col items-center justify-center shadow-sm">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center shadow-md shadow-amber-200 mb-1.5">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2v-5"></path>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+          </svg>
+        </div>
+        <span class="nav-label text-xs font-semibold text-slate-600">補打卡</span>
+      </button>
 
-    <div id="resultBox" class="result-box"></div>
+      <button type="button" onclick="switchTab('manager')" id="tab-manager" class="nav-tile bg-white/80 border-2 border-transparent rounded-2xl p-2.5 flex flex-col items-center justify-center shadow-sm">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 text-white flex items-center justify-center shadow-md shadow-indigo-200 mb-1.5">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4"></path>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 5-3.5 8.5-7 9-3.5-.5-7-4-7-9V7l7-4z"></path>
+          </svg>
+        </div>
+        <span class="nav-label text-xs font-semibold text-slate-600">主管審核</span>
+      </button>
+    </nav>
 
-    <p class="hint">
-      請開啟手機 GPS 定位並允許瀏覽器存取位置資訊。<br />
-      若定位偏差較大，可點選「重新抓取 GPS 定位」。
-    </p>
-  </div>
+    <!-- 全域提示訊息 -->
+    <div id="toast" class="hidden mb-4 p-3.5 rounded-2xl text-sm font-medium shadow-sm whitespace-pre-line"></div>
+
+    <!-- 共用員工基本資料區 -->
+    <section id="empInfoCard" class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 mb-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">員工姓名 *</label>
+          <input id="empName" type="text" placeholder="請輸入真實姓名" class="w-full border border-slate-200 bg-slate-50/50 rounded-xl px-3 py-2 text-sm focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none read-only:bg-slate-100 read-only:text-slate-600">
+          <p id="bindHint" class="text-[11px] text-slate-400 mt-1">首次打卡後將綁定您的 LINE 帳號，請透過 LINE 開啟使用。</p>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">審核結果通知信箱（自訂）</label>
+          <input id="empEmail" type="email" placeholder="name@example.com" class="w-full border border-slate-200 bg-slate-50/50 rounded-xl px-3 py-2 text-sm focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+        </div>
+      </div>
+    </section>
+
+    <!-- 分頁 1：線上打卡 -->
+    <section id="panel-clock" class="space-y-4">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 text-center">
+        <div id="liveDate" class="text-xs font-medium text-slate-400"></div>
+        <div id="liveTime" class="text-4xl font-extrabold text-slate-800 tracking-wider my-1.5">--:--:--</div>
+
+        <div id="shiftRuleInfo" class="mt-2 p-2.5 bg-emerald-50/80 border border-emerald-200/80 rounded-xl text-xs text-emerald-900 text-left leading-relaxed">
+          基準 <strong>08:30</strong> 上班、<strong>17:30</strong> 下班（共 9 小時），提早以 <strong>08:00</strong> 為最早計算基準，遲到寬限 <strong>30 分鐘</strong>（逾 09:00:59 標示<strong>「已遲到」</strong>並依實際時間計算），下班需補足應出勤時數。
+        </div>
+        <div id="expectedOutBanner" class="hidden mt-2 p-2.5 bg-sky-50 border border-sky-200 rounded-xl text-xs text-sky-900 font-semibold text-left"></div>
+
+        <div id="gpsBox" class="mt-3 p-2.5 bg-slate-50 border border-slate-100 rounded-xl text-xs text-slate-600 flex items-center justify-between gap-2">
+          <span id="gpsText" class="truncate">📍 尚未取得 GPS 座標</span>
+          <button type="button" onclick="refreshGPS()" class="btn-press inline-flex items-center gap-1 bg-white border border-emerald-200 text-emerald-600 font-semibold px-2.5 py-1 rounded-lg shadow-xs shrink-0 hover:bg-emerald-50">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 2v3m0 14v3m10-10h-3M5 12H2m15.364-6.364l-2.121 2.121M8.757 15.243l-2.121 2.121m0-12.728l2.121 2.121m6.486 6.486l2.121 2.121"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+            重新定位
+          </button>
+        </div>
+
+        <input id="clockNote" type="text" placeholder="備註（外勤或特殊說明可選填）" class="w-full mt-3 border border-slate-200 bg-slate-50/50 rounded-xl px-3 py-2 text-sm focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+
+        <div class="grid grid-cols-2 gap-3.5 mt-4">
+          <button id="btnClockIn" type="button" onclick="handleClock('上班')" class="btn-press bg-gradient-to-br from-[#06c755] to-emerald-600 hover:from-emerald-500 hover:to-emerald-700 text-white rounded-2xl p-4 shadow-lg shadow-emerald-200 flex flex-col items-center justify-center gap-1.5">
+            <div class="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center">
+              <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v3m6.364 1.636l-2.121 2.121M21 15h-3M6 15H3m3.636-7.364l2.121 2.121M7 15a5 5 0 0110 0M3 19h18"></path>
+              </svg>
+            </div>
+            <span class="text-base font-bold tracking-wide">上班打卡</span>
+            <span class="text-[11px] text-emerald-100">記錄今日出勤</span>
+          </button>
+
+          <button id="btnClockOut" type="button" onclick="handleClock('下班')" class="btn-press bg-gradient-to-br from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 text-white rounded-2xl p-4 shadow-lg shadow-blue-200 flex flex-col items-center justify-center gap-1.5">
+            <div class="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center">
+              <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"></path>
+              </svg>
+            </div>
+            <span class="text-base font-bold tracking-wide">下班打卡</span>
+            <span class="text-[11px] text-blue-100">記錄今日退勤</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4">
+        <h3 class="text-sm font-bold text-slate-700 mb-2.5 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>最近打卡紀錄
+        </h3>
+        <div id="recentLogs" class="text-xs text-slate-500 space-y-2">載入中...</div>
+      </div>
+    </section>
+
+    <!-- 分頁 2：請假申請 -->
+    <section id="panel-leave" class="hidden bg-white rounded-2xl shadow-sm border border-slate-100 p-5 space-y-3.5">
+      <div class="flex items-center gap-2.5 pb-1 border-b border-slate-100">
+        <div class="w-8 h-8 rounded-xl bg-sky-100 text-sky-600 flex items-center justify-center">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <rect x="3" y="4" width="18" height="17" rx="3"></rect>
+            <path stroke-linecap="round" d="M8 2v4M16 2v4M3 10h18"></path>
+          </svg>
+        </div>
+        <h2 class="text-base font-bold text-slate-800">線上請假申請</h2>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">假別</label>
+        <select id="leaveType" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm bg-slate-50/50">
+          <option>特休</option><option>事假</option><option>病假</option><option>公假</option><option>婚假</option><option>喪假</option>
+        </select>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">開始時間</label>
+          <input id="leaveStart" type="datetime-local" class="w-full border border-slate-200 rounded-xl px-2 py-2 text-sm bg-slate-50/50">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">結束時間</label>
+          <input id="leaveEnd" type="datetime-local" class="w-full border border-slate-200 rounded-xl px-2 py-2 text-sm bg-slate-50/50">
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">請假天數（日，最少 0.5 日）*</label>
+        <input id="leaveDays" type="number" step="0.5" min="0.5" value="0.5" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm bg-slate-50/50">
+        <div class="flex gap-2 mt-2">
+          <button type="button" onclick="setLeaveDays(0.5)" class="px-2.5 py-1 text-xs rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">0.5 日（半天）</button>
+          <button type="button" onclick="setLeaveDays(1)" class="px-2.5 py-1 text-xs rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium">1 日（全天）</button>
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">請假事由 *</label>
+        <textarea id="leaveReason" rows="3" placeholder="請簡述請假原因" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm bg-slate-50/50"></textarea>
+      </div>
+      <button id="btnSubmitLeave" type="button" onclick="handleLeave()" class="btn-press w-full bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white font-bold py-3.5 rounded-2xl shadow-md shadow-sky-200 flex items-center justify-center gap-2">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"></path>
+        </svg>
+        送出請假單
+      </button>
+    </section>
+
+    <!-- 分頁 3：忘記打卡補打卡 -->
+    <section id="panel-missed" class="hidden bg-white rounded-2xl shadow-sm border border-slate-100 p-5 space-y-3.5">
+      <div class="flex items-center gap-2.5 pb-1 border-b border-slate-100">
+        <div class="w-8 h-8 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+          </svg>
+        </div>
+        <h2 class="text-base font-bold text-slate-800">忘記打卡補打卡申請</h2>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">補卡日期 *</label>
+          <input id="missedDate" type="date" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm bg-slate-50/50">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">補卡時間 *</label>
+          <input id="missedTime" type="time" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm bg-slate-50/50">
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">補卡類型</label>
+        <select id="missedType" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm bg-slate-50/50">
+          <option value="上班">補上班卡</option>
+          <option value="下班">補下班卡</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">忘記打卡原因 *</label>
+        <textarea id="missedReason" rows="3" placeholder="例如：外出洽公忘記打卡" class="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm bg-slate-50/50"></textarea>
+      </div>
+      <button id="btnSubmitMissed" type="button" onclick="handleMissed()" class="btn-press w-full bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold py-3.5 rounded-2xl shadow-md shadow-amber-200 flex items-center justify-center gap-2">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"></path>
+        </svg>
+        送出補打卡申請
+      </button>
+    </section>
+
+    <!-- 分頁 4：主管審核、重設綁定與月報表 -->
+    <section id="panel-manager" class="hidden space-y-4">
+      <div id="mgrAuthCard" class="bg-white rounded-2xl shadow-sm border border-indigo-100 p-5 space-y-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <rect x="3" y="11" width="18" height="10" rx="2"></rect>
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 11V7a5 5 0 0110 0v4"></path>
+            </svg>
+          </div>
+          <div>
+            <h2 class="text-base font-bold text-slate-800">主管審核驗證</h2>
+            <p class="text-xs text-slate-500">請輸入主管驗證碼以檢視待審核案件、重設員工綁定與產生月報表。</p>
+          </div>
+        </div>
+        <div class="flex gap-2">
+          <input id="mgrPinInput" type="password" placeholder="請輸入主管驗證碼" onkeydown="if(event.key==='Enter') unlockManager()" class="flex-1 border border-slate-200 rounded-xl px-3 py-2 text-sm bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+          <button id="btnUnlockMgr" type="button" onclick="unlockManager()" class="btn-press bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shrink-0">驗證進入</button>
+        </div>
+      </div>
+
+      <div id="mgrMainContent" class="hidden space-y-4">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 7l9 6 9-6"></path>
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <div class="text-xs text-slate-500">主管通知與月報收件信箱</div>
+              <div id="mgrEmailDisplay" class="text-sm font-bold text-slate-800 truncate">載入中...</div>
+            </div>
+          </div>
+          <button type="button" onclick="lockManager()" class="text-xs text-slate-500 hover:text-slate-800 bg-slate-100 px-2.5 py-1.5 rounded-lg shrink-0">鎖定</button>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-base font-bold text-slate-800">待審核清單</h2>
+            <button type="button" onclick="loadPending()" class="btn-press inline-flex items-center gap-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3 py-1.5 rounded-xl">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M5.64 18.36A9 9 0 1018.36 5.64"></path>
+              </svg>
+              重新整理
+            </button>
+          </div>
+          <div id="pendingList" class="space-y-3 text-sm text-slate-500">載入中...</div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-base font-bold text-slate-800">員工 LINE 綁定管理</h2>
+              <p class="text-xs text-slate-500">員工更換 LINE 帳號或需重新綁定時可重設，下次打卡將自動綁定目前 LINE ID。</p>
+            </div>
+            <button type="button" onclick="loadEmployeeBindings()" class="btn-press inline-flex items-center gap-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3 py-1.5 rounded-xl shrink-0">
+              重新整理
+            </button>
+          </div>
+          <div id="bindingList" class="space-y-2.5 text-sm text-slate-500">載入中...</div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 space-y-3">
+          <h2 class="text-base font-bold text-slate-800">月度差勤彙整報表</h2>
+          <p class="text-xs text-slate-500">系統將於每月 1 號自動建立獨立報表試算表（每位員工一個分頁）並寄送連結至主管信箱；您亦可於下方手動立即產生指定月份。</p>
+          <div class="flex gap-2">
+            <input id="reportMonth" type="month" class="flex-1 border border-slate-200 rounded-xl px-3 py-2 text-sm bg-slate-50/50">
+            <button id="btnSendReport" type="button" onclick="handleSendReport()" class="btn-press bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-md shadow-indigo-200 inline-flex items-center gap-1.5 shrink-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"></path>
+              </svg>
+              立即產生月報
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
 
   <script>
-    // ================= 設定區（請替換為你的實際值） =================
-    const CONFIG = {
-      LIFF_ID: '2012812967-QoAo1KrA',
-      GAS_WEB_APP_URL: 'https://script.google.com/macros/s/AKfycbzCZE_nWD17RNGas7GwnUP6Tuv137_BpSIPDJu0SByS17n3YEGphTSj_e_e69HBxbw/exec'
-    };
+    const DEFAULT_LIFF_ID = '2012935000-Bjlhk2p3';
+    const EMAIL_STORAGE_KEY = 'ATT_EMP_EMAIL';
 
-    // 全域狀態
-    let state = {
-      userId: '',
-      displayName: '',
-      lat: null,
-      lng: null,
-      accuracy: null,
-      isSubmitting: false
-    };
+    let appConfig = {};
+    let currentAuthId = '';
+    let lineUserId = '';
+    let lineDisplayName = '';
+    let currentCoords = null;
+    let verifiedSupervisorPin = '';
+    let isSubmittingAction = false;
 
-    // 啟動時執行
-    window.addEventListener('DOMContentLoaded', async () => {
-      startClock();
-      await initLiff();
-      await fetchGpsLocation();
-    });
+    function storageGet(key) {
+      try {
+        return window.localStorage.getItem(key) || '';
+      } catch (e) {
+        return '';
+      }
+    }
 
-    /**
-     * 即時更新畫面時間與日期
-     */
+    function storageSet(key, val) {
+      try {
+        window.localStorage.setItem(key, val);
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function setBusyState(busy, targetBtnIds = []) {
+      isSubmittingAction = Boolean(busy);
+      const ids = targetBtnIds.length
+        ? targetBtnIds
+        : ['btnClockIn', 'btnClockOut', 'btnSubmitLeave', 'btnSubmitMissed', 'btnUnlockMgr', 'btnSendReport'];
+      ids.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = Boolean(busy);
+      });
+      document.querySelectorAll('.review-action-btn, .reset-bind-btn').forEach(btn => {
+        btn.disabled = Boolean(busy);
+      });
+    }
+
+    function handleRpcError(err, fallbackMsg = '系統執行發生錯誤，請稍後再試。') {
+      setBusyState(false);
+      const detail = (err && err.message) ? String(err.message) : (err ? String(err) : '');
+      showToast(detail ? `${fallbackMsg}（${detail}）` : fallbackMsg, 'error');
+    }
+
+    async function initLineAuth(overrideLiffId) {
+      const badge = document.getElementById('authBadge');
+      const targetLiffId = String(overrideLiffId || DEFAULT_LIFF_ID).trim();
+
+      if (!window.liff) {
+        badge.textContent = '⚠️ LINE LIFF SDK 載入失敗';
+        return '';
+      }
+
+      try {
+        await liff.init({ liffId: targetLiffId });
+
+        if (!liff.isLoggedIn()) {
+          if (liff.isInClient()) {
+            liff.login();
+            return '';
+          }
+          badge.textContent = '⚠️ 請先登入 LINE 帳號以取得 LINE ID';
+          showToast('尚未登入 LINE 帳號，請透過 LINE 開啟此頁面或登入 LINE。', 'warn');
+          return '';
+        }
+
+        const profile = await liff.getProfile();
+        lineUserId = (profile && profile.userId) ? String(profile.userId).trim() : '';
+        lineDisplayName = (profile && profile.displayName) ? String(profile.displayName).trim() : '';
+
+        if (!lineUserId) {
+          badge.textContent = '⚠️ 無法取得 LINE ID';
+          return '';
+        }
+
+        badge.textContent = `LINE ID 綁定已啟用（${lineUserId.slice(0, 10)}...）`;
+        return lineUserId;
+      } catch (err) {
+        console.error('LIFF init error:', err);
+        badge.textContent = '⚠️ LINE ID 初始化失敗';
+        showToast('LINE ID 驗證初始化失敗，請確認 LIFF 設定與網路狀態。', 'error');
+        return '';
+      }
+    }
+
+    function lockEmployeeNameInput(locked, hintText) {
+      const nameInput = document.getElementById('empName');
+      const hintEl = document.getElementById('bindHint');
+      nameInput.readOnly = Boolean(locked);
+      if (hintText) {
+        hintEl.textContent = hintText;
+      }
+    }
+
+    function setLeaveDays(days) {
+      document.getElementById('leaveDays').value = Number(days).toFixed(1);
+    }
+
     function startClock() {
       const update = () => {
         const now = new Date();
-        const dateStr = now.toLocaleDateString('zh-TW', {
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-          weekday: 'short'
-        });
-        const timeStr = now.toLocaleTimeString('zh-TW', {
-          hour12: false,
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit'
-        });
-        document.getElementById('dateDisplay').textContent = dateStr;
-        document.getElementById('clockDisplay').textContent = timeStr;
+        document.getElementById('liveDate').textContent = now.toLocaleDateString('zh-TW', { year:'numeric', month:'long', day:'numeric', weekday:'long' });
+        document.getElementById('liveTime').textContent = now.toLocaleTimeString('zh-TW', { hour12: false });
       };
       update();
       setInterval(update, 1000);
     }
 
-    /**
-     * 初始化 LINE LIFF 並取得使用者資訊
-     */
-    async function initLiff() {
-      const nameEl = document.getElementById('lineNameDisplay');
-      try {
-        await liff.init({ liffId: CONFIG.LIFF_ID });
-
-        if (!liff.isLoggedIn()) {
-          liff.login();
-          return;
-        }
-
-        const profile = await liff.getProfile();
-        state.userId = profile.userId;
-        state.displayName = profile.displayName;
-        nameEl.textContent = profile.displayName;
-      } catch (err) {
-        nameEl.textContent = 'LIFF 初始化失敗';
-        showResult('error', `LINE 身分驗證失敗：${err.message || err}`);
+    function refreshGPS() {
+      const gpsText = document.getElementById('gpsText');
+      if (!navigator.geolocation) {
+        gpsText.textContent = '⚠️ 瀏覽器不支援 GPS 定位';
+        return;
       }
-    }
-
-    /**
-     * 抓取裝置 GPS 經緯度
-     */
-    function fetchGpsLocation() {
-      return new Promise((resolve) => {
-        const gpsEl = document.getElementById('gpsDisplay');
-        const accEl = document.getElementById('accuracyDisplay');
-
-        if (!navigator.geolocation) {
-          gpsEl.textContent = '裝置不支援定位';
-          showResult('error', '此裝置或瀏覽器不支援 GPS 定位功能。');
-          updateButtonState();
-          resolve();
-          return;
-        }
-
-        gpsEl.textContent = '定位中...';
-        accEl.textContent = '計算中...';
-        state.lat = null;
-        state.lng = null;
-        updateButtonState();
-
-        navigator.geolocation.getCurrentPosition(
-          (position) => {
-            state.lat = position.coords.latitude;
-            state.lng = position.coords.longitude;
-            state.accuracy = Math.round(position.coords.accuracy);
-
-            gpsEl.textContent = `${state.lat.toFixed(6)}, ${state.lng.toFixed(6)}`;
-            accEl.textContent = `約 ±${state.accuracy} 公尺`;
-            updateButtonState();
-            resolve();
-          },
-          (error) => {
-            let reason = '無法取得定位';
-            if (error.code === error.PERMISSION_DENIED) {
-              reason = '定位權限已被拒絕，請至手機設定開啟位置權限';
-            } else if (error.code === error.POSITION_UNAVAILABLE) {
-              reason = '目前無法偵測到 GPS 訊號，請移至窗邊或室外重試';
-            } else if (error.code === error.TIMEOUT) {
-              reason = 'GPS 定位逾時，請點擊重新抓取';
-            }
-            gpsEl.textContent = '定位失敗';
-            accEl.textContent = '--';
-            showResult('error', reason);
-            updateButtonState();
-            resolve();
-          },
-          {
-            enableHighAccuracy: true, // 優先使用高精準度 GPS
-            timeout: 12000,          // 最長等待 12 秒
-            maximumAge: 0            // 不使用快取位置，確保即時定位
-          }
-        );
-      });
-    }
-
-    /**
-     * 依目前狀態啟用或停用打卡按鈕
-     */
-    function updateButtonState() {
-      const ready = Boolean(
-        state.userId &&
-        state.lat !== null &&
-        state.lng !== null &&
-        !state.isSubmitting
+      gpsText.textContent = '📍 正在取得 GPS 座標...';
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          currentCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          gpsText.textContent = `📍 已定位 (${currentCoords.lat.toFixed(5)}, ${currentCoords.lng.toFixed(5)})`;
+        },
+        () => {
+          currentCoords = null;
+          gpsText.textContent = '⚠️ 定位失敗，請允許定位權限後再試';
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
       );
-      document.getElementById('btnClockIn').disabled = !ready;
-      document.getElementById('btnClockOut').disabled = !ready;
     }
 
-    /**
-     * 送出打卡資料至 Google Apps Script 後端
-     * @param {'上班'|'下班'} punchType
-     */
-    async function submitPunch(punchType) {
-      if (state.isSubmitting) return;
+    function pad2(n) {
+      return String(n).padStart(2, '0');
+    }
 
-      const nameInputEl = document.getElementById('employeeNameInput');
-      const registerBoxEl = document.getElementById('registerBox');
-      const inputName = nameInputEl.value.trim();
+    function updateShiftRuleBanner(cfg) {
+      if (!cfg) return;
+      const sh = pad2(cfg.workStartHour ?? 8);
+      const sm = pad2(cfg.workStartMinute ?? 30);
+      const eh = pad2(cfg.workEndHour ?? 17);
+      const em = pad2(cfg.workEndMinute ?? 30);
+      const earlyGrace = cfg.earlyGraceMinutes ?? 30;
+      const lateGrace = cfg.lateGraceMinutes ?? 30;
 
-      // 若綁定姓名欄位已顯示，提醒使用者輸入姓名
-      if (registerBoxEl.style.display === 'block' && !inputName) {
-        showResult('error', '請先輸入您的真實姓名後再按打卡。');
-        nameInputEl.focus();
+      const startMinTotal = (cfg.workStartHour ?? 8) * 60 + (cfg.workStartMinute ?? 30);
+      const endMinTotal = (cfg.workEndHour ?? 17) * 60 + (cfg.workEndMinute ?? 30);
+      const earliestMinTotal = Math.max(0, startMinTotal - earlyGrace);
+      const earliestStr = `${pad2(Math.floor(earliestMinTotal / 60))}:${pad2(earliestMinTotal % 60)}`;
+      const reqHours = Math.max(0, (endMinTotal - startMinTotal) / 60);
+
+      document.getElementById('shiftRuleInfo').innerHTML =
+        `基準 <strong>${sh}:${sm}</strong> 上班、<strong>${eh}:${em}</strong> 下班（應出勤 <strong>${reqHours}</strong> 小時），提早以 <strong>${earliestStr}</strong> 為最早計算基準，遲到寬限 <strong>${lateGrace} 分鐘</strong>（逾時標示<strong>「已遲到」</strong>並依實際時間計算），下班需補足應出勤時數。`;
+    }
+
+    function updateExpectedOutFromLogs(logs, cfg) {
+      const banner = document.getElementById('expectedOutBanner');
+      if (!logs || !logs.length) {
+        banner.classList.add('hidden');
         return;
       }
 
-      state.isSubmitting = true;
-      updateButtonState();
-      showResult('success', `正在傳送「${punchType}」打卡資料，請稍候...`);
+      const now = new Date();
+      const todayKey = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
 
-      const payload = {
-        userId: state.userId,
-        displayName: state.displayName,
-        name: inputName,
-        type: punchType,
-        lat: state.lat,
-        lng: state.lng,
-        accuracy: state.accuracy
-      };
-
-      try {
-        // 使用 text/plain 避免瀏覽器送出 OPTIONS 預檢請求導致 GAS 無法處理
-        const response = await fetch(CONFIG.GAS_WEB_APP_URL, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'text/plain;charset=utf-8'
-          },
-          body: JSON.stringify(payload)
-        });
-
-        const result = await response.json();
-
-        if (result.success) {
-          registerBoxEl.style.display = 'none';
-          const detailText = result.data
-            ? `\n人員：${result.data.name}\n類型：${result.data.type}\n時間：${result.data.timestamp}\n距離：約 ${result.data.distance} 公尺`
-            : '';
-          showResult('success', `${result.message}${detailText}`);
-        } else {
-          if (result.needRegister) {
-            registerBoxEl.style.display = 'block';
-            nameInputEl.focus();
+      let earliestInDate = null;
+      logs.forEach(l => {
+        if (l.type === '上班' && String(l.time || '').startsWith(todayKey)) {
+          const parsed = new Date(String(l.time).replace(' ', 'T') + '+08:00');
+          if (!isNaN(parsed.getTime())) {
+            if (!earliestInDate || parsed.getTime() < earliestInDate.getTime()) {
+              earliestInDate = parsed;
+            }
           }
-          showResult('error', result.message || '打卡失敗，請稍後再試。');
         }
-      } catch (err) {
-        showResult('error', `連線後端失敗：${err.message || err}`);
-      } finally {
-        state.isSubmitting = false;
-        updateButtonState();
+      });
+
+      if (!earliestInDate) {
+        banner.classList.add('hidden');
+        return;
+      }
+
+      const startMinTotal = ((cfg && cfg.workStartHour) ?? 8) * 60 + ((cfg && cfg.workStartMinute) ?? 30);
+      const endMinTotal = ((cfg && cfg.workEndHour) ?? 17) * 60 + ((cfg && cfg.workEndMinute) ?? 30);
+      const earlyGrace = (cfg && cfg.earlyGraceMinutes) ?? 30;
+      const earliestAllowedMin = Math.max(0, startMinTotal - earlyGrace);
+      const requiredMs = Math.max(0, (endMinTotal - startMinTotal) * 60 * 1000);
+
+      const actualInMin = earliestInDate.getHours() * 60 + earliestInDate.getMinutes() + earliestInDate.getSeconds() / 60;
+      const effectiveInMin = Math.max(actualInMin, earliestAllowedMin);
+      const effectiveStartDate = new Date(earliestInDate.getTime());
+      const effSecTotal = Math.round(effectiveInMin * 60);
+      effectiveStartDate.setHours(Math.floor(effSecTotal / 3600), Math.floor((effSecTotal % 3600) / 60), effSecTotal % 60, 0);
+
+      const expectedOut = new Date(effectiveStartDate.getTime() + requiredMs);
+
+      const inStr = `${pad2(earliestInDate.getHours())}:${pad2(earliestInDate.getMinutes())}:${pad2(earliestInDate.getSeconds())}`;
+      const outStr = `${pad2(expectedOut.getHours())}:${pad2(expectedOut.getMinutes())}`;
+      const cappedNote = actualInMin < earliestAllowedMin
+        ? `（提早以 ${pad2(Math.floor(earliestAllowedMin / 60))}:${pad2(earliestAllowedMin % 60)} 起算）`
+        : '';
+
+      banner.textContent = `🕒 今日最早上班 ${inStr}${cappedNote}｜需補足工時，預估應下班時間 ${outStr}`;
+      banner.classList.remove('hidden');
+    }
+
+    function refreshEmployeeProfile() {
+      if (!lineUserId) {
+        lockEmployeeNameInput(false, '請先完成 LINE 登入以取得 LINE ID。');
+        renderRecentLogs([]);
+        updateExpectedOutFromLogs([], appConfig);
+        return;
+      }
+
+      google.script.run
+        .withSuccessHandler(res => {
+          if (res && res.employee) {
+            if (!document.getElementById('empName').value) {
+              document.getElementById('empName').value = res.employee.name;
+            }
+            if (!document.getElementById('empEmail').value) {
+              document.getElementById('empEmail').value = res.employee.email || storageGet(EMAIL_STORAGE_KEY);
+            }
+            lockEmployeeNameInput(
+              true,
+              `已綁定「${res.employee.name}」（LINE ID：${lineUserId.slice(0, 10)}...）。`
+            );
+          } else {
+            const savedEmail = storageGet(EMAIL_STORAGE_KEY);
+            if (savedEmail && !document.getElementById('empEmail').value) {
+              document.getElementById('empEmail').value = savedEmail;
+            }
+            let rebindNote = '｜首次打卡將綁定您的 LINE ID';
+            if (res && res.pendingRebindName) {
+              rebindNote = `｜偵測到「${res.pendingRebindName}」已重設綁定，輸入姓名即可重新綁定此 LINE 帳號`;
+            } else if (res && Number(res.pendingRebindCount) > 1) {
+              rebindNote = `｜目前有 ${res.pendingRebindCount} 位員工處於重設待綁定狀態，請輸入您的真實姓名以完成綁定`;
+            }
+            lockEmployeeNameInput(false, `尚未綁定此 LINE 帳號${rebindNote}。`);
+          }
+          renderRecentLogs(res ? res.recentLogs : []);
+          updateExpectedOutFromLogs(res ? res.recentLogs : [], appConfig);
+        })
+        .withFailureHandler(err => {
+          handleRpcError(err, '讀取員工資料失敗');
+        })
+        .getEmployeeProfile(lineUserId, currentAuthId);
+    }
+
+    async function initApp() {
+      startClock();
+      refreshGPS();
+
+      const d = new Date();
+      d.setMonth(d.getMonth() - 1);
+      document.getElementById('reportMonth').value = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+
+      google.script.run
+        .withSuccessHandler(async cfg => {
+          appConfig = cfg || {};
+          document.getElementById('mgrEmailDisplay').textContent = appConfig.supervisorEmail || '';
+          updateShiftRuleBanner(appConfig);
+
+          if (appConfig.minLeaveDays) {
+            const leaveDaysInput = document.getElementById('leaveDays');
+            leaveDaysInput.min = appConfig.minLeaveDays;
+            if (Number(leaveDaysInput.value) < Number(appConfig.minLeaveDays)) {
+              leaveDaysInput.value = Number(appConfig.minLeaveDays).toFixed(1);
+            }
+          }
+
+          const uid = await initLineAuth(appConfig.liffId);
+          currentAuthId = uid;
+          refreshEmployeeProfile();
+        })
+        .withFailureHandler(async err => {
+          handleRpcError(err, '載入系統設定失敗');
+          const uid = await initLineAuth(DEFAULT_LIFF_ID);
+          currentAuthId = uid;
+          refreshEmployeeProfile();
+        })
+        .getInitialConfig();
+    }
+
+    function renderRecentLogs(logs) {
+      const box = document.getElementById('recentLogs');
+      if (!logs || logs.length === 0) {
+        box.innerHTML = '<p class="text-slate-400">尚無打卡紀錄</p>';
+        return;
+      }
+      box.innerHTML = logs.map(l => {
+        const isLate = `${l.status || ''} ${l.note || ''}`.includes('已遲到');
+        const lateBadge = isLate
+          ? '<span class="ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">已遲到</span>'
+          : '';
+        const locClass = l.status === '公司範圍內'
+          ? 'bg-emerald-100 text-emerald-700'
+          : 'bg-amber-100 text-amber-700';
+
+        return `
+          <div class="flex justify-between items-center gap-2 border-b border-slate-100 pb-2 last:border-0 last:pb-0">
+            <div class="min-w-0">
+              <span class="font-bold text-slate-700">[${escapeHtml(l.type)}]</span> ${escapeHtml(l.time)}${lateBadge}
+              ${l.note ? `<div class="text-slate-500 mt-0.5 truncate">${escapeHtml(l.note)}</div>` : ''}
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${locClass}">${escapeHtml(l.status)}</span>
+          </div>`;
+      }).join('');
+    }
+
+    function showToast(msg, mode = 'ok') {
+      const t = document.getElementById('toast');
+      let styleClass = 'bg-emerald-50 text-emerald-800 border border-emerald-200';
+      if (mode === 'error' || mode === true) {
+        styleClass = 'bg-red-50 text-red-700 border border-red-200';
+      } else if (mode === 'late') {
+        styleClass = 'bg-rose-50 text-rose-800 border-2 border-rose-500 font-semibold';
+      } else if (mode === 'warn') {
+        styleClass = 'bg-amber-50 text-amber-900 border border-amber-300';
+      }
+
+      t.textContent = msg;
+      t.className = `mb-4 p-3.5 rounded-2xl text-sm shadow-sm whitespace-pre-line ${styleClass}`;
+      t.classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function syncManagerVisibility() {
+      const pinNeeded = Boolean(appConfig && appConfig.supervisorPinRequired);
+      const isUnlocked = !pinNeeded || Boolean(verifiedSupervisorPin);
+      document.getElementById('mgrAuthCard').classList.toggle('hidden', isUnlocked);
+      document.getElementById('mgrMainContent').classList.toggle('hidden', !isUnlocked);
+      if (isUnlocked) {
+        loadPending();
+        loadEmployeeBindings();
       }
     }
 
-    /**
-     * 顯示打卡結果訊息
-     * @param {'success'|'error'} type
-     * @param {string} message
-     */
-    function showResult(type, message) {
-      const box = document.getElementById('resultBox');
-      box.className = 'result-box';
-      box.classList.add(type === 'success' ? 'result-success' : 'result-error');
-      box.textContent = message;
+    function unlockManager() {
+      if (isSubmittingAction) return;
+      const inputPin = document.getElementById('mgrPinInput').value.trim();
+      if (!inputPin) {
+        return showToast('請先輸入主管驗證碼', 'error');
+      }
+      setBusyState(true, ['btnUnlockMgr']);
+      showToast('驗證主管身分中...', 'ok');
+
+      google.script.run
+        .withSuccessHandler(res => {
+          setBusyState(false, ['btnUnlockMgr']);
+          if (!res || !res.success) {
+            verifiedSupervisorPin = '';
+            return showToast((res && res.message) || '主管驗證碼錯誤', 'error');
+          }
+          verifiedSupervisorPin = inputPin;
+          document.getElementById('mgrPinInput').value = '';
+          document.getElementById('mgrAuthCard').classList.add('hidden');
+          document.getElementById('mgrMainContent').classList.remove('hidden');
+          showToast('主管驗證通過', 'ok');
+          renderPendingList(res.list || []);
+          loadEmployeeBindings();
+        })
+        .withFailureHandler(err => {
+          handleRpcError(err, '驗證主管身分失敗');
+        })
+        .getPendingRequests(inputPin);
     }
+
+    function lockManager() {
+      verifiedSupervisorPin = '';
+      document.getElementById('mgrPinInput').value = '';
+      syncManagerVisibility();
+      showToast('已鎖定主管審核分頁', 'ok');
+    }
+
+    function switchTab(tab) {
+      ['clock', 'leave', 'missed', 'manager'].forEach(k => {
+        document.getElementById('panel-' + k).classList.toggle('hidden', k !== tab);
+        document.getElementById('tab-' + k).classList.toggle('nav-tile-active', k === tab);
+      });
+      document.getElementById('empInfoCard').classList.toggle('hidden', tab === 'manager');
+      if (tab === 'manager') {
+        syncManagerVisibility();
+      }
+    }
+
+    function handleClock(type) {
+      if (isSubmittingAction) return;
+      if (!lineUserId) return showToast('尚未取得 LINE ID，請先登入 LINE 後再打卡', 'error');
+      const name = document.getElementById('empName').value.trim();
+      const email = document.getElementById('empEmail').value.trim();
+      if (!name) return showToast('請先輸入員工姓名', 'error');
+      if (!currentCoords) return showToast('尚未取得 GPS 座標，請點擊「重新定位」並允許定位權限', 'error');
+      if (email) storageSet(EMAIL_STORAGE_KEY, email);
+
+      setBusyState(true, ['btnClockIn', 'btnClockOut']);
+      showToast('打卡傳送中...', 'ok');
+
+      google.script.run
+        .withSuccessHandler(res => {
+          setBusyState(false, ['btnClockIn', 'btnClockOut']);
+          if (!res || !res.success) {
+            return showToast((res && res.message) || '打卡失敗', 'error');
+          }
+          const msgText = String(res.message || '');
+          const isLate = Boolean(res.isLate) || msgText.includes('已遲到');
+          const isShortOut = type === '下班' && msgText.includes('尚未達應下班時間');
+
+          if (isLate) {
+            showToast(msgText, 'late');
+          } else if (isShortOut) {
+            showToast(msgText, 'warn');
+          } else {
+            showToast(msgText, 'ok');
+          }
+
+          document.getElementById('clockNote').value = '';
+          refreshEmployeeProfile();
+        })
+        .withFailureHandler(err => {
+          handleRpcError(err, '打卡傳送失敗');
+        })
+        .submitClockIn({
+          name, email, type,
+          authId: lineUserId,
+          lineUserId,
+          lineDisplayName,
+          lat: currentCoords.lat, lng: currentCoords.lng,
+          note: document.getElementById('clockNote').value.trim()
+        });
+    }
+
+    function handleLeave() {
+      if (isSubmittingAction) return;
+      if (!lineUserId) return showToast('尚未取得 LINE ID，請先登入 LINE 後再申請', 'error');
+      const name = document.getElementById('empName').value.trim();
+      const email = document.getElementById('empEmail').value.trim();
+      const startTime = document.getElementById('leaveStart').value.replace('T', ' ');
+      const endTime = document.getElementById('leaveEnd').value.replace('T', ' ');
+      const days = Number(document.getElementById('leaveDays').value);
+      const minDays = Number(appConfig.minLeaveDays ?? 0.5);
+      const reason = document.getElementById('leaveReason').value.trim();
+
+      if (!name || !email || !startTime || !endTime || !reason) {
+        return showToast('請完整填寫姓名、通知信箱、請假時間與事由', 'error');
+      }
+      if (isNaN(days) || days < minDays) {
+        return showToast(`請假天數最少為 ${minDays} 日`, 'error');
+      }
+
+      storageSet(EMAIL_STORAGE_KEY, email);
+      setBusyState(true, ['btnSubmitLeave']);
+      showToast('請假單送出中...', 'ok');
+
+      google.script.run
+        .withSuccessHandler(res => {
+          setBusyState(false, ['btnSubmitLeave']);
+          showToast(res && res.message ? res.message : '處理完成', !(res && res.success) ? 'error' : 'ok');
+          if (res && res.success) {
+            document.getElementById('leaveReason').value = '';
+            document.getElementById('leaveDays').value = minDays.toFixed(1);
+            refreshEmployeeProfile();
+          }
+        })
+        .withFailureHandler(err => {
+          handleRpcError(err, '請假單送出失敗');
+        })
+        .submitLeaveRequest({
+          name, email,
+          authId: lineUserId,
+          lineUserId,
+          lineDisplayName,
+          leaveType: document.getElementById('leaveType').value,
+          startTime, endTime,
+          days: days,
+          reason
+        });
+    }
+
+    function handleMissed() {
+      if (isSubmittingAction) return;
+      if (!lineUserId) return showToast('尚未取得 LINE ID，請先登入 LINE 後再申請', 'error');
+      const name = document.getElementById('empName').value.trim();
+      const email = document.getElementById('empEmail').value.trim();
+      const date = document.getElementById('missedDate').value;
+      const time = document.getElementById('missedTime').value;
+      const reason = document.getElementById('missedReason').value.trim();
+      if (!name || !email || !date || !time || !reason) return showToast('請完整填寫姓名、通知信箱、補卡日期時間與原因', 'error');
+
+      storageSet(EMAIL_STORAGE_KEY, email);
+      setBusyState(true, ['btnSubmitMissed']);
+      showToast('補打卡申請送出中...', 'ok');
+
+      google.script.run
+        .withSuccessHandler(res => {
+          setBusyState(false, ['btnSubmitMissed']);
+          showToast(res && res.message ? res.message : '處理完成', !(res && res.success) ? 'error' : 'ok');
+          if (res && res.success) {
+            document.getElementById('missedReason').value = '';
+            refreshEmployeeProfile();
+          }
+        })
+        .withFailureHandler(err => {
+          handleRpcError(err, '補打卡申請送出失敗');
+        })
+        .submitMissedPunch({
+          name, email,
+          authId: lineUserId,
+          lineUserId,
+          lineDisplayName,
+          date, time,
+          punchType: document.getElementById('missedType').value,
+          reason
+        });
+    }
+
+    function renderPendingList(list) {
+      const box = document.getElementById('pendingList');
+      if (!list || !list.length) {
+        box.innerHTML = '<p class="text-slate-400 text-center py-4">目前沒有待審核案件</p>';
+        return;
+      }
+      box.innerHTML = list.map(item => `
+        <div class="border border-slate-200 rounded-2xl p-3.5 space-y-2.5 bg-slate-50/40">
+          <div class="flex justify-between items-center gap-2">
+            <span class="font-bold text-slate-800">${escapeHtml(item.name)}｜${escapeHtml(item.summary)}</span>
+            <span class="text-xs text-slate-400 shrink-0">${escapeHtml(item.id)}</span>
+          </div>
+          <p class="text-xs text-slate-600">${escapeHtml(item.detail)}</p>
+          <div class="flex gap-2.5 pt-1">
+            <button type="button" data-type="${escapeHtml(item.type)}" data-id="${escapeHtml(item.id)}" data-decision="已核准" onclick="onReviewBtnClick(this)" class="review-action-btn btn-press flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2.5 rounded-xl flex items-center justify-center gap-1 shadow-sm">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>
+              核准
+            </button>
+            <button type="button" data-type="${escapeHtml(item.type)}" data-id="${escapeHtml(item.id)}" data-decision="已駁回" onclick="onReviewBtnClick(this)" class="review-action-btn btn-press flex-1 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold py-2.5 rounded-xl flex items-center justify-center gap-1 shadow-sm">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path></svg>
+              駁回
+            </button>
+          </div>
+        </div>`).join('');
+    }
+
+    function loadPending() {
+      const box = document.getElementById('pendingList');
+      box.innerHTML = '載入中...';
+      google.script.run
+        .withSuccessHandler(res => {
+          if (!res || !res.success) {
+            box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml((res && res.message) || '無法載入待審核清單')}</p>`;
+            return;
+          }
+          renderPendingList(res.list || []);
+        })
+        .withFailureHandler(err => {
+          box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml((err && err.message) || '讀取待審核清單失敗')}</p>`;
+        })
+        .getPendingRequests(verifiedSupervisorPin);
+    }
+
+    function onReviewBtnClick(btn) {
+      if (!btn) return;
+      doReview(
+        btn.getAttribute('data-type') || '',
+        btn.getAttribute('data-id') || '',
+        btn.getAttribute('data-decision') || ''
+      );
+    }
+
+    function doReview(type, id, decision) {
+      if (isSubmittingAction) return;
+      const note = prompt(`確認將單號 ${id} 標記為「${decision}」？（可輸入審核備註，或直接按確定）`);
+      if (note === null) return;
+
+      setBusyState(true);
+      showToast('審核處理中...', 'ok');
+
+      google.script.run
+        .withSuccessHandler(res => {
+          setBusyState(false);
+          showToast(res && res.message ? res.message : '審核完成', !(res && res.success) ? 'error' : 'ok');
+          loadPending();
+          refreshEmployeeProfile();
+        })
+        .withFailureHandler(err => {
+          handleRpcError(err, '審核處理失敗');
+        })
+        .processReviewWithPin(type, id, decision, note, verifiedSupervisorPin);
+    }
+
+    function loadEmployeeBindings() {
+      const box = document.getElementById('bindingList');
+      box.innerHTML = '載入中...';
+      google.script.run
+        .withSuccessHandler(res => {
+          if (!res || !res.success) {
+            box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml((res && res.message) || '無法載入員工綁定名單')}</p>`;
+            return;
+          }
+          const list = res.list || [];
+          if (!list.length) {
+            box.innerHTML = '<p class="text-slate-400 text-center py-3">尚無已登記員工綁定資料</p>';
+            return;
+          }
+          box.innerHTML = list.map(emp => {
+            const isReset = String(emp.status || '').includes('重設');
+            const badgeClass = isReset
+              ? 'bg-amber-100 text-amber-800'
+              : 'bg-emerald-100 text-emerald-700';
+            return `
+              <div class="border border-slate-200 rounded-2xl p-3 flex items-center justify-between gap-3 bg-slate-50/40">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="font-bold text-slate-800">${escapeHtml(emp.name)}</span>
+                    <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${badgeClass}">${escapeHtml(emp.status)}</span>
+                  </div>
+                  <div class="text-xs text-slate-500 mt-0.5 truncate">LINE ID：${escapeHtml(emp.devicePreview)}｜更新：${escapeHtml(emp.updatedAt || '-')}</div>
+                </div>
+                <button type="button" data-emp-name="${escapeHtml(emp.name)}" onclick="onResetBindingClick(this)" class="reset-bind-btn btn-press bg-white border border-amber-300 hover:bg-amber-50 text-amber-800 text-xs font-bold px-3 py-2 rounded-xl shrink-0">
+                  重設綁定
+                </button>
+              </div>`;
+          }).join('');
+        })
+        .withFailureHandler(err => {
+          box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml((err && err.message) || '讀取員工綁定名單失敗')}</p>`;
+        })
+        .getEmployeeBindings(verifiedSupervisorPin);
+    }
+
+    function onResetBindingClick(btn) {
+      if (!btn) return;
+      handleResetBinding(btn.getAttribute('data-emp-name') || '');
+    }
+
+    function handleResetBinding(targetName) {
+      if (isSubmittingAction) return;
+      if (!targetName) return;
+      if (!confirm(`確定要重設「${targetName}」的 LINE 綁定嗎？重設後該員工下次打卡將自動重新綁定目前 LINE 帳號。`)) {
+        return;
+      }
+
+      setBusyState(true);
+      showToast(`正在重設「${targetName}」的綁定...`, 'ok');
+
+      google.script.run
+        .withSuccessHandler(res => {
+          setBusyState(false);
+          showToast(res && res.message ? res.message : '重設完成', !(res && res.success) ? 'error' : 'ok');
+          loadEmployeeBindings();
+          refreshEmployeeProfile();
+        })
+        .withFailureHandler(err => {
+          handleRpcError(err, '重設綁定失敗');
+        })
+        .resetEmployeeBinding(verifiedSupervisorPin, targetName);
+    }
+
+    function handleSendReport() {
+      if (isSubmittingAction) return;
+      const ym = document.getElementById('reportMonth').value;
+      if (!ym) {
+        return showToast('請先選擇報表年月', 'error');
+      }
+
+      setBusyState(true, ['btnSendReport']);
+      showToast(`正在產生 ${ym} 月報表並通知主管...`, 'ok');
+
+      google.script.run
+        .withSuccessHandler(res => {
+          setBusyState(false, ['btnSendReport']);
+          showToast(res && res.message ? res.message : '報表處理完成', !(res && res.success) ? 'error' : 'ok');
+        })
+        .withFailureHandler(err => {
+          handleRpcError(err, '產生月報表失敗');
+        })
+        .sendMonthlyReportWithPin(ym, verifiedSupervisorPin);
+    }
+
+    window.onload = initApp;
   </script>
 </body>
 </html>
