@@ -346,7 +346,6 @@
   </main>
 
   <script>
-    const DEFAULT_LIFF_ID = '2012812967-QoAo1KrA';
     const EMAIL_STORAGE_KEY = 'ATT_EMP_EMAIL';
 
     let appConfig = {};
@@ -406,7 +405,7 @@
     function triggerLineLogin() {
       if (isLoggingInLine) return;
       if (!window.liff) {
-        return showToast('LINE LIFF SDK 尚未載入，請重新整理頁面。', 'error', true);
+        return showToast('LINE LIFF SDK 尚未載入，請重新整理頁面。', 'error', false);
       }
       if (liff.isLoggedIn()) {
         setLineLoginButtonVisible(false);
@@ -443,9 +442,16 @@
       showToast(detail ? `${fallbackMsg}（${detail}）` : fallbackMsg, 'error');
     }
 
-    async function initLineAuth(overrideLiffId) {
+    async function initLineAuth(liffId) {
       const badge = document.getElementById('authBadge');
-      const targetLiffId = String(overrideLiffId || DEFAULT_LIFF_ID).trim();
+      const targetLiffId = String(liffId || '').trim();
+
+      if (!targetLiffId) {
+        badge.textContent = '⚠️ 尚未設定 LIFF_ID';
+        setLineLoginButtonVisible(false);
+        showToast('後端 CONFIG.LIFF_ID 尚未設定，請先填入您的 LINE LIFF ID。', 'error', false);
+        return '';
+      }
 
       if (!window.liff) {
         badge.textContent = '⚠️ LINE LIFF SDK 載入失敗';
@@ -487,9 +493,10 @@
         return lineUserId;
       } catch (err) {
         console.error('LIFF init error:', err);
+        const errDetail = (err && err.message) ? `（${err.message}）` : '';
         badge.textContent = '⚠️ LINE ID 初始化失敗';
-        setLineLoginButtonVisible(!liff.isInClient || !liff.isInClient());
-        showToast('LINE ID 驗證初始化失敗，請點擊「使用 LINE 登入」或確認 LIFF 設定。', 'error', true);
+        setLineLoginButtonVisible(true);
+        showToast(`LINE ID 初始化失敗${errDetail}。請檢查 LINE Developers 的 LIFF ID 與 Endpoint URL 設定。`, 'error', true);
         return '';
       }
     }
@@ -654,7 +661,7 @@
         .getEmployeeProfile(lineUserId, currentAuthId);
     }
 
-    async function initApp() {
+    function initApp() {
       startClock();
       refreshGPS();
 
@@ -680,11 +687,9 @@
           currentAuthId = uid;
           refreshEmployeeProfile();
         })
-        .withFailureHandler(async err => {
+        .withFailureHandler(err => {
+          document.getElementById('authBadge').textContent = '⚠️ 無法取得後端設定';
           handleRpcError(err, '載入系統設定失敗');
-          const uid = await initLineAuth(DEFAULT_LIFF_ID);
-          currentAuthId = uid;
-          refreshEmployeeProfile();
         })
         .getInitialConfig();
     }
