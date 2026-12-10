@@ -34,17 +34,23 @@
 
   <!-- 頂部漸層導覽列 -->
   <header class="bg-gradient-to-r from-[#06c755] to-emerald-600 text-white shadow-lg sticky top-0 z-20">
-    <div class="max-w-xl mx-auto px-4 py-3.5 flex items-center gap-3">
-      <div class="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-sm flex items-center justify-center shadow-inner shrink-0">
-        <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-          <circle cx="12" cy="12" r="9"></circle>
-          <path stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3 2"></path>
-        </svg>
+    <div class="max-w-xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-sm flex items-center justify-center shadow-inner shrink-0">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3 2"></path>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-lg font-bold tracking-wide leading-tight">員工線上差勤系統</h1>
+          <p id="authBadge" class="text-xs text-emerald-100 mt-0.5 truncate">LINE ID 綁定初始化中...</p>
+        </div>
       </div>
-      <div class="min-w-0">
-        <h1 class="text-lg font-bold tracking-wide leading-tight">員工線上差勤系統</h1>
-        <p id="authBadge" class="text-xs text-emerald-100 mt-0.5 truncate">LINE ID 綁定初始化中...</p>
-      </div>
+
+      <button id="btnHeaderLineLogin" type="button" onclick="triggerLineLogin()" class="hidden btn-press bg-white text-emerald-700 hover:bg-emerald-50 text-xs font-bold px-3 py-2 rounded-xl shadow-sm shrink-0">
+        使用 LINE 登入
+      </button>
     </div>
   </header>
 
@@ -95,7 +101,12 @@
     </nav>
 
     <!-- 全域提示訊息 -->
-    <div id="toast" class="hidden mb-4 p-3.5 rounded-2xl text-sm font-medium shadow-sm whitespace-pre-line"></div>
+    <div id="toastBox" class="hidden mb-4 p-3.5 rounded-2xl text-sm font-medium shadow-sm">
+      <div id="toast" class="whitespace-pre-line"></div>
+      <button id="btnToastLineLogin" type="button" onclick="triggerLineLogin()" class="hidden mt-2.5 btn-press bg-[#06c755] hover:bg-emerald-600 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-xs">
+        使用 LINE 登入
+      </button>
+    </div>
 
     <!-- 共用員工基本資料區 -->
     <section id="empInfoCard" class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 mb-4">
@@ -345,6 +356,7 @@
     let currentCoords = null;
     let verifiedSupervisorPin = '';
     let isSubmittingAction = false;
+    let isLoggingInLine = false;
 
     function storageGet(key) {
       try {
@@ -370,6 +382,45 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
+    }
+
+    function setLineLoginButtonVisible(visible) {
+      const show = Boolean(visible);
+      const headerBtn = document.getElementById('btnHeaderLineLogin');
+      const toastBtn = document.getElementById('btnToastLineLogin');
+      if (headerBtn) headerBtn.classList.toggle('hidden', !show);
+      if (toastBtn) toastBtn.classList.toggle('hidden', !show);
+    }
+
+    function setLineLoginButtonBusy(busy) {
+      isLoggingInLine = Boolean(busy);
+      const headerBtn = document.getElementById('btnHeaderLineLogin');
+      const toastBtn = document.getElementById('btnToastLineLogin');
+      [headerBtn, toastBtn].forEach(btn => {
+        if (!btn) return;
+        btn.disabled = Boolean(busy);
+        btn.textContent = busy ? '前往 LINE 登入中...' : '使用 LINE 登入';
+      });
+    }
+
+    function triggerLineLogin() {
+      if (isLoggingInLine) return;
+      if (!window.liff) {
+        return showToast('LINE LIFF SDK 尚未載入，請重新整理頁面。', 'error', true);
+      }
+      if (liff.isLoggedIn()) {
+        setLineLoginButtonVisible(false);
+        return;
+      }
+
+      setLineLoginButtonBusy(true);
+      try {
+        liff.login({ redirectUri: window.location.href });
+      } catch (err) {
+        console.error('LIFF login error:', err);
+        setLineLoginButtonBusy(false);
+        showToast('無法開啟 LINE 登入畫面，請確認 LIFF 設定或改由 LINE 內建瀏覽器開啟。', 'error', true);
+      }
     }
 
     function setBusyState(busy, targetBtnIds = []) {
@@ -398,6 +449,8 @@
 
       if (!window.liff) {
         badge.textContent = '⚠️ LINE LIFF SDK 載入失敗';
+        setLineLoginButtonVisible(false);
+        showToast('LINE LIFF SDK 載入失敗，請檢查網路或重新整理頁面。', 'error', false);
         return '';
       }
 
@@ -406,13 +459,19 @@
 
         if (!liff.isLoggedIn()) {
           if (liff.isInClient()) {
-            liff.login();
+            setLineLoginButtonVisible(false);
+            setLineLoginButtonBusy(true);
+            liff.login({ redirectUri: window.location.href });
             return '';
           }
-          badge.textContent = '⚠️ 請先登入 LINE 帳號以取得 LINE ID';
-          showToast('尚未登入 LINE 帳號，請透過 LINE 開啟此頁面或登入 LINE。', 'warn');
+          badge.textContent = '⚠️ 尚未登入 LINE 帳號';
+          setLineLoginButtonVisible(true);
+          showToast('尚未登入 LINE 帳號，請點擊「使用 LINE 登入」或透過 LINE 開啟此頁面。', 'warn', true);
           return '';
         }
+
+        setLineLoginButtonVisible(false);
+        setLineLoginButtonBusy(false);
 
         const profile = await liff.getProfile();
         lineUserId = (profile && profile.userId) ? String(profile.userId).trim() : '';
@@ -420,6 +479,7 @@
 
         if (!lineUserId) {
           badge.textContent = '⚠️ 無法取得 LINE ID';
+          setLineLoginButtonVisible(true);
           return '';
         }
 
@@ -428,7 +488,8 @@
       } catch (err) {
         console.error('LIFF init error:', err);
         badge.textContent = '⚠️ LINE ID 初始化失敗';
-        showToast('LINE ID 驗證初始化失敗，請確認 LIFF 設定與網路狀態。', 'error');
+        setLineLoginButtonVisible(!liff.isInClient || !liff.isInClient());
+        showToast('LINE ID 驗證初始化失敗，請點擊「使用 LINE 登入」或確認 LIFF 設定。', 'error', true);
         return '';
       }
     }
@@ -552,7 +613,7 @@
 
     function refreshEmployeeProfile() {
       if (!lineUserId) {
-        lockEmployeeNameInput(false, '請先完成 LINE 登入以取得 LINE ID。');
+        lockEmployeeNameInput(false, '尚未取得 LINE ID，請先使用 LINE 登入。');
         renderRecentLogs([]);
         updateExpectedOutFromLogs([], appConfig);
         return;
@@ -654,7 +715,8 @@
       }).join('');
     }
 
-    function showToast(msg, mode = 'ok') {
+    function showToast(msg, mode = 'ok', showLoginBtn = false) {
+      const box = document.getElementById('toastBox');
       const t = document.getElementById('toast');
       let styleClass = 'bg-emerald-50 text-emerald-800 border border-emerald-200';
       if (mode === 'error' || mode === true) {
@@ -666,8 +728,9 @@
       }
 
       t.textContent = msg;
-      t.className = `mb-4 p-3.5 rounded-2xl text-sm shadow-sm whitespace-pre-line ${styleClass}`;
-      t.classList.remove('hidden');
+      box.className = `mb-4 p-3.5 rounded-2xl text-sm shadow-sm ${styleClass}`;
+      document.getElementById('btnToastLineLogin').classList.toggle('hidden', !showLoginBtn);
+      box.classList.remove('hidden');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
@@ -732,7 +795,7 @@
 
     function handleClock(type) {
       if (isSubmittingAction) return;
-      if (!lineUserId) return showToast('尚未取得 LINE ID，請先登入 LINE 後再打卡', 'error');
+      if (!lineUserId) return showToast('尚未取得 LINE ID，請先使用 LINE 登入後再打卡', 'error', true);
       const name = document.getElementById('empName').value.trim();
       const email = document.getElementById('empEmail').value.trim();
       if (!name) return showToast('請先輸入員工姓名', 'error');
@@ -778,7 +841,7 @@
 
     function handleLeave() {
       if (isSubmittingAction) return;
-      if (!lineUserId) return showToast('尚未取得 LINE ID，請先登入 LINE 後再申請', 'error');
+      if (!lineUserId) return showToast('尚未取得 LINE ID，請先使用 LINE 登入後再申請', 'error', true);
       const name = document.getElementById('empName').value.trim();
       const email = document.getElementById('empEmail').value.trim();
       const startTime = document.getElementById('leaveStart').value.replace('T', ' ');
@@ -825,7 +888,7 @@
 
     function handleMissed() {
       if (isSubmittingAction) return;
-      if (!lineUserId) return showToast('尚未取得 LINE ID，請先登入 LINE 後再申請', 'error');
+      if (!lineUserId) return showToast('尚未取得 LINE ID，請先使用 LINE 登入後再申請', 'error', true);
       const name = document.getElementById('empName').value.trim();
       const email = document.getElementById('empEmail').value.trim();
       const date = document.getElementById('missedDate').value;
