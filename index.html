@@ -2,6 +2,7 @@
 <html lang="zh-TW">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>員工線上差勤系統</title>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="線上打卡">
@@ -346,6 +347,8 @@
   </main>
 
   <script>
+    // 填入部署後的 Google Apps Script Web App 網址（/exec）
+    const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbwfBVeM8EQS7q_e-TgaIzrrRYQDrCACCGGJOnsaKsM36Uw_LX6tQUewpjOeYLUg8HU7/exec';
     const EMAIL_STORAGE_KEY = 'ATT_EMP_EMAIL';
 
     let appConfig = {};
@@ -356,6 +359,51 @@
     let verifiedSupervisorPin = '';
     let isSubmittingAction = false;
     let isLoggingInLine = false;
+
+    function apiGet(apiName, params = {}) {
+      if (!GAS_API_URL || GAS_API_URL.includes('REPLACE_WITH_YOUR_DEPLOYMENT_ID')) {
+        return Promise.reject(new Error('尚未設定 GAS_API_URL（請填入 Google Apps Script 部署的 /exec 網址）'));
+      }
+      const url = new URL(GAS_API_URL);
+      url.searchParams.set('api', apiName);
+      Object.keys(params).forEach(k => {
+        if (params[k] !== undefined && params[k] !== null) {
+          url.searchParams.set(k, String(params[k]));
+        }
+      });
+
+      return fetch(url.toString(), {
+        method: 'GET',
+        redirect: 'follow'
+      }).then(async resp => {
+        const text = await resp.text();
+        try {
+          return JSON.parse(text);
+        } catch (e) {
+          throw new Error(`後端回傳非 JSON 格式（HTTP ${resp.status}）`);
+        }
+      });
+    }
+
+    function apiPost(action, data = {}) {
+      if (!GAS_API_URL || GAS_API_URL.includes('REPLACE_WITH_YOUR_DEPLOYMENT_ID')) {
+        return Promise.reject(new Error('尚未設定 GAS_API_URL（請填入 Google Apps Script 部署的 /exec 網址）'));
+      }
+      // 使用 text/plain 避免觸發額外 CORS 預檢問題，Google Apps Script 仍可由 e.postData.contents 取得 JSON
+      return fetch(GAS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action, ...data }),
+        redirect: 'follow'
+      }).then(async resp => {
+        const text = await resp.text();
+        try {
+          return JSON.parse(text);
+        } catch (e) {
+          throw new Error(`後端回傳非 JSON 格式（HTTP ${resp.status}）`);
+        }
+      });
+    }
 
     function storageGet(key) {
       try {
@@ -418,7 +466,7 @@
       } catch (err) {
         console.error('LIFF login error:', err);
         setLineLoginButtonBusy(false);
-        showToast('無法開啟 LINE 登入畫面，請確認 LIFF 設定或改由 LINE 內建瀏覽器開啟。', 'error', true);
+        showToast('無法開啟 LINE 登入畫面，請確認 LIFF Endpoint URL 設定或改由 LINE 開啟。', 'error', true);
       }
     }
 
@@ -496,7 +544,7 @@
         const errDetail = (err && err.message) ? `（${err.message}）` : '';
         badge.textContent = '⚠️ LINE ID 初始化失敗';
         setLineLoginButtonVisible(true);
-        showToast(`LINE ID 初始化失敗${errDetail}。請檢查 LINE Developers 的 LIFF ID 與 Endpoint URL 設定。`, 'error', true);
+        showToast(`LINE ID 初始化失敗${errDetail}。請確認 LINE Developers 的 LIFF ID 與 Endpoint URL（目前 GitHub Pages 網址）是否一致。`, 'error', true);
         return '';
       }
     }
@@ -618,7 +666,7 @@
       banner.classList.remove('hidden');
     }
 
-    function refreshEmployeeProfile() {
+    async function refreshEmployeeProfile() {
       if (!lineUserId) {
         lockEmployeeNameInput(false, '尚未取得 LINE ID，請先使用 LINE 登入。');
         renderRecentLogs([]);
@@ -626,42 +674,45 @@
         return;
       }
 
-      google.script.run
-        .withSuccessHandler(res => {
-          if (res && res.employee) {
-            if (!document.getElementById('empName').value) {
-              document.getElementById('empName').value = res.employee.name;
-            }
-            if (!document.getElementById('empEmail').value) {
-              document.getElementById('empEmail').value = res.employee.email || storageGet(EMAIL_STORAGE_KEY);
-            }
-            lockEmployeeNameInput(
-              true,
-              `已綁定「${res.employee.name}」（LINE ID：${lineUserId.slice(0, 10)}...）。`
-            );
-          } else {
-            const savedEmail = storageGet(EMAIL_STORAGE_KEY);
-            if (savedEmail && !document.getElementById('empEmail').value) {
-              document.getElementById('empEmail').value = savedEmail;
-            }
-            let rebindNote = '｜首次打卡將綁定您的 LINE ID';
-            if (res && res.pendingRebindName) {
-              rebindNote = `｜偵測到「${res.pendingRebindName}」已重設綁定，輸入姓名即可重新綁定此 LINE 帳號`;
-            } else if (res && Number(res.pendingRebindCount) > 1) {
-              rebindNote = `｜目前有 ${res.pendingRebindCount} 位員工處於重設待綁定狀態，請輸入您的真實姓名以完成綁定`;
-            }
-            lockEmployeeNameInput(false, `尚未綁定此 LINE 帳號${rebindNote}。`);
+      try {
+        const res = await apiGet('getEmployeeProfile', {
+          lineId: lineUserId,
+          authId: currentAuthId
+        });
+
+        if (res && res.employee) {
+          if (!document.getElementById('empName').value) {
+            document.getElementById('empName').value = res.employee.name;
           }
-          renderRecentLogs(res ? res.recentLogs : []);
-          updateExpectedOutFromLogs(res ? res.recentLogs : [], appConfig);
-        })
-        .withFailureHandler(err => {
-          handleRpcError(err, '讀取員工資料失敗');
-        })
-        .getEmployeeProfile(lineUserId, currentAuthId);
+          if (!document.getElementById('empEmail').value) {
+            document.getElementById('empEmail').value = res.employee.email || storageGet(EMAIL_STORAGE_KEY);
+          }
+          lockEmployeeNameInput(
+            true,
+            `已綁定「${res.employee.name}」（LINE ID：${lineUserId.slice(0, 10)}...）。`
+          );
+        } else {
+          const savedEmail = storageGet(EMAIL_STORAGE_KEY);
+          if (savedEmail && !document.getElementById('empEmail').value) {
+            document.getElementById('empEmail').value = savedEmail;
+          }
+          let rebindNote = '｜首次打卡將綁定您的 LINE ID';
+          if (res && res.pendingRebindName) {
+            rebindNote = `｜偵測到「${res.pendingRebindName}」已重設綁定，輸入姓名即可重新綁定此 LINE 帳號`;
+          } else if (res && Number(res.pendingRebindCount) > 1) {
+            rebindNote = `｜目前有 ${res.pendingRebindCount} 位員工處於重設待綁定狀態，請輸入您的真實姓名以完成綁定`;
+          }
+          lockEmployeeNameInput(false, `尚未綁定此 LINE 帳號${rebindNote}。`);
+        }
+
+        renderRecentLogs(res ? res.recentLogs : []);
+        updateExpectedOutFromLogs(res ? res.recentLogs : [], appConfig);
+      } catch (err) {
+        handleRpcError(err, '讀取員工資料失敗');
+      }
     }
 
-    function initApp() {
+    async function initApp() {
       startClock();
       refreshGPS();
 
@@ -669,29 +720,27 @@
       d.setMonth(d.getMonth() - 1);
       document.getElementById('reportMonth').value = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
 
-      google.script.run
-        .withSuccessHandler(async cfg => {
-          appConfig = cfg || {};
-          document.getElementById('mgrEmailDisplay').textContent = appConfig.supervisorEmail || '';
-          updateShiftRuleBanner(appConfig);
+      try {
+        const cfg = await apiGet('getInitialConfig');
+        appConfig = cfg || {};
+        document.getElementById('mgrEmailDisplay').textContent = appConfig.supervisorEmail || '';
+        updateShiftRuleBanner(appConfig);
 
-          if (appConfig.minLeaveDays) {
-            const leaveDaysInput = document.getElementById('leaveDays');
-            leaveDaysInput.min = appConfig.minLeaveDays;
-            if (Number(leaveDaysInput.value) < Number(appConfig.minLeaveDays)) {
-              leaveDaysInput.value = Number(appConfig.minLeaveDays).toFixed(1);
-            }
+        if (appConfig.minLeaveDays) {
+          const leaveDaysInput = document.getElementById('leaveDays');
+          leaveDaysInput.min = appConfig.minLeaveDays;
+          if (Number(leaveDaysInput.value) < Number(appConfig.minLeaveDays)) {
+            leaveDaysInput.value = Number(appConfig.minLeaveDays).toFixed(1);
           }
+        }
 
-          const uid = await initLineAuth(appConfig.liffId);
-          currentAuthId = uid;
-          refreshEmployeeProfile();
-        })
-        .withFailureHandler(err => {
-          document.getElementById('authBadge').textContent = '⚠️ 無法取得後端設定';
-          handleRpcError(err, '載入系統設定失敗');
-        })
-        .getInitialConfig();
+        const uid = await initLineAuth(appConfig.liffId);
+        currentAuthId = uid;
+        await refreshEmployeeProfile();
+      } catch (err) {
+        document.getElementById('authBadge').textContent = '⚠️ 無法連線後端 API';
+        handleRpcError(err, '載入系統設定失敗');
+      }
     }
 
     function renderRecentLogs(logs) {
@@ -750,7 +799,7 @@
       }
     }
 
-    function unlockManager() {
+    async function unlockManager() {
       if (isSubmittingAction) return;
       const inputPin = document.getElementById('mgrPinInput').value.trim();
       if (!inputPin) {
@@ -759,25 +808,23 @@
       setBusyState(true, ['btnUnlockMgr']);
       showToast('驗證主管身分中...', 'ok');
 
-      google.script.run
-        .withSuccessHandler(res => {
-          setBusyState(false, ['btnUnlockMgr']);
-          if (!res || !res.success) {
-            verifiedSupervisorPin = '';
-            return showToast((res && res.message) || '主管驗證碼錯誤', 'error');
-          }
-          verifiedSupervisorPin = inputPin;
-          document.getElementById('mgrPinInput').value = '';
-          document.getElementById('mgrAuthCard').classList.add('hidden');
-          document.getElementById('mgrMainContent').classList.remove('hidden');
-          showToast('主管驗證通過', 'ok');
-          renderPendingList(res.list || []);
-          loadEmployeeBindings();
-        })
-        .withFailureHandler(err => {
-          handleRpcError(err, '驗證主管身分失敗');
-        })
-        .getPendingRequests(inputPin);
+      try {
+        const res = await apiGet('getPendingRequests', { pin: inputPin });
+        setBusyState(false, ['btnUnlockMgr']);
+        if (!res || !res.success) {
+          verifiedSupervisorPin = '';
+          return showToast((res && res.message) || '主管驗證碼錯誤', 'error');
+        }
+        verifiedSupervisorPin = inputPin;
+        document.getElementById('mgrPinInput').value = '';
+        document.getElementById('mgrAuthCard').classList.add('hidden');
+        document.getElementById('mgrMainContent').classList.remove('hidden');
+        showToast('主管驗證通過', 'ok');
+        renderPendingList(res.list || []);
+        await loadEmployeeBindings();
+      } catch (err) {
+        handleRpcError(err, '驗證主管身分失敗');
+      }
     }
 
     function lockManager() {
@@ -798,7 +845,7 @@
       }
     }
 
-    function handleClock(type) {
+    async function handleClock(type) {
       if (isSubmittingAction) return;
       if (!lineUserId) return showToast('尚未取得 LINE ID，請先使用 LINE 登入後再打卡', 'error', true);
       const name = document.getElementById('empName').value.trim();
@@ -810,41 +857,41 @@
       setBusyState(true, ['btnClockIn', 'btnClockOut']);
       showToast('打卡傳送中...', 'ok');
 
-      google.script.run
-        .withSuccessHandler(res => {
-          setBusyState(false, ['btnClockIn', 'btnClockOut']);
-          if (!res || !res.success) {
-            return showToast((res && res.message) || '打卡失敗', 'error');
+      try {
+        const res = await apiPost('submitClockIn', {
+          payload: {
+            name, email, type,
+            authId: lineUserId,
+            lineUserId,
+            lineDisplayName,
+            lat: currentCoords.lat, lng: currentCoords.lng,
+            note: document.getElementById('clockNote').value.trim()
           }
-          const msgText = String(res.message || '');
-          const isLate = Boolean(res.isLate) || msgText.includes('已遲到');
-          const isShortOut = type === '下班' && msgText.includes('尚未達應下班時間');
-
-          if (isLate) {
-            showToast(msgText, 'late');
-          } else if (isShortOut) {
-            showToast(msgText, 'warn');
-          } else {
-            showToast(msgText, 'ok');
-          }
-
-          document.getElementById('clockNote').value = '';
-          refreshEmployeeProfile();
-        })
-        .withFailureHandler(err => {
-          handleRpcError(err, '打卡傳送失敗');
-        })
-        .submitClockIn({
-          name, email, type,
-          authId: lineUserId,
-          lineUserId,
-          lineDisplayName,
-          lat: currentCoords.lat, lng: currentCoords.lng,
-          note: document.getElementById('clockNote').value.trim()
         });
+        setBusyState(false, ['btnClockIn', 'btnClockOut']);
+        if (!res || !res.success) {
+          return showToast((res && res.message) || '打卡失敗', 'error');
+        }
+        const msgText = String(res.message || '');
+        const isLate = Boolean(res.isLate) || msgText.includes('已遲到');
+        const isShortOut = type === '下班' && msgText.includes('尚未達應下班時間');
+
+        if (isLate) {
+          showToast(msgText, 'late');
+        } else if (isShortOut) {
+          showToast(msgText, 'warn');
+        } else {
+          showToast(msgText, 'ok');
+        }
+
+        document.getElementById('clockNote').value = '';
+        await refreshEmployeeProfile();
+      } catch (err) {
+        handleRpcError(err, '打卡傳送失敗');
+      }
     }
 
-    function handleLeave() {
+    async function handleLeave() {
       if (isSubmittingAction) return;
       if (!lineUserId) return showToast('尚未取得 LINE ID，請先使用 LINE 登入後再申請', 'error', true);
       const name = document.getElementById('empName').value.trim();
@@ -866,32 +913,32 @@
       setBusyState(true, ['btnSubmitLeave']);
       showToast('請假單送出中...', 'ok');
 
-      google.script.run
-        .withSuccessHandler(res => {
-          setBusyState(false, ['btnSubmitLeave']);
-          showToast(res && res.message ? res.message : '處理完成', !(res && res.success) ? 'error' : 'ok');
-          if (res && res.success) {
-            document.getElementById('leaveReason').value = '';
-            document.getElementById('leaveDays').value = minDays.toFixed(1);
-            refreshEmployeeProfile();
+      try {
+        const res = await apiPost('submitLeaveRequest', {
+          payload: {
+            name, email,
+            authId: lineUserId,
+            lineUserId,
+            lineDisplayName,
+            leaveType: document.getElementById('leaveType').value,
+            startTime, endTime,
+            days: days,
+            reason
           }
-        })
-        .withFailureHandler(err => {
-          handleRpcError(err, '請假單送出失敗');
-        })
-        .submitLeaveRequest({
-          name, email,
-          authId: lineUserId,
-          lineUserId,
-          lineDisplayName,
-          leaveType: document.getElementById('leaveType').value,
-          startTime, endTime,
-          days: days,
-          reason
         });
+        setBusyState(false, ['btnSubmitLeave']);
+        showToast(res && res.message ? res.message : '處理完成', !(res && res.success) ? 'error' : 'ok');
+        if (res && res.success) {
+          document.getElementById('leaveReason').value = '';
+          document.getElementById('leaveDays').value = minDays.toFixed(1);
+          await refreshEmployeeProfile();
+        }
+      } catch (err) {
+        handleRpcError(err, '請假單送出失敗');
+      }
     }
 
-    function handleMissed() {
+    async function handleMissed() {
       if (isSubmittingAction) return;
       if (!lineUserId) return showToast('尚未取得 LINE ID，請先使用 LINE 登入後再申請', 'error', true);
       const name = document.getElementById('empName').value.trim();
@@ -905,27 +952,27 @@
       setBusyState(true, ['btnSubmitMissed']);
       showToast('補打卡申請送出中...', 'ok');
 
-      google.script.run
-        .withSuccessHandler(res => {
-          setBusyState(false, ['btnSubmitMissed']);
-          showToast(res && res.message ? res.message : '處理完成', !(res && res.success) ? 'error' : 'ok');
-          if (res && res.success) {
-            document.getElementById('missedReason').value = '';
-            refreshEmployeeProfile();
+      try {
+        const res = await apiPost('submitMissedPunch', {
+          payload: {
+            name, email,
+            authId: lineUserId,
+            lineUserId,
+            lineDisplayName,
+            date, time,
+            punchType: document.getElementById('missedType').value,
+            reason
           }
-        })
-        .withFailureHandler(err => {
-          handleRpcError(err, '補打卡申請送出失敗');
-        })
-        .submitMissedPunch({
-          name, email,
-          authId: lineUserId,
-          lineUserId,
-          lineDisplayName,
-          date, time,
-          punchType: document.getElementById('missedType').value,
-          reason
         });
+        setBusyState(false, ['btnSubmitMissed']);
+        showToast(res && res.message ? res.message : '處理完成', !(res && res.success) ? 'error' : 'ok');
+        if (res && res.success) {
+          document.getElementById('missedReason').value = '';
+          await refreshEmployeeProfile();
+        }
+      } catch (err) {
+        handleRpcError(err, '補打卡申請送出失敗');
+      }
     }
 
     function renderPendingList(list) {
@@ -954,21 +1001,19 @@
         </div>`).join('');
     }
 
-    function loadPending() {
+    async function loadPending() {
       const box = document.getElementById('pendingList');
       box.innerHTML = '載入中...';
-      google.script.run
-        .withSuccessHandler(res => {
-          if (!res || !res.success) {
-            box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml((res && res.message) || '無法載入待審核清單')}</p>`;
-            return;
-          }
-          renderPendingList(res.list || []);
-        })
-        .withFailureHandler(err => {
-          box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml((err && err.message) || '讀取待審核清單失敗')}</p>`;
-        })
-        .getPendingRequests(verifiedSupervisorPin);
+      try {
+        const res = await apiGet('getPendingRequests', { pin: verifiedSupervisorPin });
+        if (!res || !res.success) {
+          box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml((res && res.message) || '無法載入待審核清單')}</p>`;
+          return;
+        }
+        renderPendingList(res.list || []);
+      } catch (err) {
+        box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml((err && err.message) || '讀取待審核清單失敗')}</p>`;
+      }
     }
 
     function onReviewBtnClick(btn) {
@@ -980,7 +1025,7 @@
       );
     }
 
-    function doReview(type, id, decision) {
+    async function doReview(type, id, decision) {
       if (isSubmittingAction) return;
       const note = prompt(`確認將單號 ${id} 標記為「${decision}」？（可輸入審核備註，或直接按確定）`);
       if (note === null) return;
@@ -988,57 +1033,56 @@
       setBusyState(true);
       showToast('審核處理中...', 'ok');
 
-      google.script.run
-        .withSuccessHandler(res => {
-          setBusyState(false);
-          showToast(res && res.message ? res.message : '審核完成', !(res && res.success) ? 'error' : 'ok');
-          loadPending();
-          refreshEmployeeProfile();
-        })
-        .withFailureHandler(err => {
-          handleRpcError(err, '審核處理失敗');
-        })
-        .processReviewWithPin(type, id, decision, note, verifiedSupervisorPin);
+      try {
+        const res = await apiPost('processReviewWithPin', {
+          type, id, decision, note,
+          pin: verifiedSupervisorPin
+        });
+        setBusyState(false);
+        showToast(res && res.message ? res.message : '審核完成', !(res && res.success) ? 'error' : 'ok');
+        await loadPending();
+        await refreshEmployeeProfile();
+      } catch (err) {
+        handleRpcError(err, '審核處理失敗');
+      }
     }
 
-    function loadEmployeeBindings() {
+    async function loadEmployeeBindings() {
       const box = document.getElementById('bindingList');
       box.innerHTML = '載入中...';
-      google.script.run
-        .withSuccessHandler(res => {
-          if (!res || !res.success) {
-            box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml((res && res.message) || '無法載入員工綁定名單')}</p>`;
-            return;
-          }
-          const list = res.list || [];
-          if (!list.length) {
-            box.innerHTML = '<p class="text-slate-400 text-center py-3">尚無已登記員工綁定資料</p>';
-            return;
-          }
-          box.innerHTML = list.map(emp => {
-            const isReset = String(emp.status || '').includes('重設');
-            const badgeClass = isReset
-              ? 'bg-amber-100 text-amber-800'
-              : 'bg-emerald-100 text-emerald-700';
-            return `
-              <div class="border border-slate-200 rounded-2xl p-3 flex items-center justify-between gap-3 bg-slate-50/40">
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2 flex-wrap">
-                    <span class="font-bold text-slate-800">${escapeHtml(emp.name)}</span>
-                    <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${badgeClass}">${escapeHtml(emp.status)}</span>
-                  </div>
-                  <div class="text-xs text-slate-500 mt-0.5 truncate">LINE ID：${escapeHtml(emp.devicePreview)}｜更新：${escapeHtml(emp.updatedAt || '-')}</div>
+      try {
+        const res = await apiGet('getEmployeeBindings', { pin: verifiedSupervisorPin });
+        if (!res || !res.success) {
+          box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml((res && res.message) || '無法載入員工綁定名單')}</p>`;
+          return;
+        }
+        const list = res.list || [];
+        if (!list.length) {
+          box.innerHTML = '<p class="text-slate-400 text-center py-3">尚無已登記員工綁定資料</p>';
+          return;
+        }
+        box.innerHTML = list.map(emp => {
+          const isReset = String(emp.status || '').includes('重設');
+          const badgeClass = isReset
+            ? 'bg-amber-100 text-amber-800'
+            : 'bg-emerald-100 text-emerald-700';
+          return `
+            <div class="border border-slate-200 rounded-2xl p-3 flex items-center justify-between gap-3 bg-slate-50/40">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-bold text-slate-800">${escapeHtml(emp.name)}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${badgeClass}">${escapeHtml(emp.status)}</span>
                 </div>
-                <button type="button" data-emp-name="${escapeHtml(emp.name)}" onclick="onResetBindingClick(this)" class="reset-bind-btn btn-press bg-white border border-amber-300 hover:bg-amber-50 text-amber-800 text-xs font-bold px-3 py-2 rounded-xl shrink-0">
-                  重設綁定
-                </button>
-              </div>`;
-          }).join('');
-        })
-        .withFailureHandler(err => {
-          box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml((err && err.message) || '讀取員工綁定名單失敗')}</p>`;
-        })
-        .getEmployeeBindings(verifiedSupervisorPin);
+                <div class="text-xs text-slate-500 mt-0.5 truncate">LINE ID：${escapeHtml(emp.devicePreview)}｜更新：${escapeHtml(emp.updatedAt || '-')}</div>
+              </div>
+              <button type="button" data-emp-name="${escapeHtml(emp.name)}" onclick="onResetBindingClick(this)" class="reset-bind-btn btn-press bg-white border border-amber-300 hover:bg-amber-50 text-amber-800 text-xs font-bold px-3 py-2 rounded-xl shrink-0">
+                重設綁定
+              </button>
+            </div>`;
+        }).join('');
+      } catch (err) {
+        box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml((err && err.message) || '讀取員工綁定名單失敗')}</p>`;
+      }
     }
 
     function onResetBindingClick(btn) {
@@ -1046,7 +1090,7 @@
       handleResetBinding(btn.getAttribute('data-emp-name') || '');
     }
 
-    function handleResetBinding(targetName) {
+    async function handleResetBinding(targetName) {
       if (isSubmittingAction) return;
       if (!targetName) return;
       if (!confirm(`確定要重設「${targetName}」的 LINE 綁定嗎？重設後該員工下次打卡將自動重新綁定目前 LINE 帳號。`)) {
@@ -1056,20 +1100,21 @@
       setBusyState(true);
       showToast(`正在重設「${targetName}」的綁定...`, 'ok');
 
-      google.script.run
-        .withSuccessHandler(res => {
-          setBusyState(false);
-          showToast(res && res.message ? res.message : '重設完成', !(res && res.success) ? 'error' : 'ok');
-          loadEmployeeBindings();
-          refreshEmployeeProfile();
-        })
-        .withFailureHandler(err => {
-          handleRpcError(err, '重設綁定失敗');
-        })
-        .resetEmployeeBinding(verifiedSupervisorPin, targetName);
+      try {
+        const res = await apiPost('resetEmployeeBinding', {
+          pin: verifiedSupervisorPin,
+          targetName
+        });
+        setBusyState(false);
+        showToast(res && res.message ? res.message : '重設完成', !(res && res.success) ? 'error' : 'ok');
+        await loadEmployeeBindings();
+        await refreshEmployeeProfile();
+      } catch (err) {
+        handleRpcError(err, '重設綁定失敗');
+      }
     }
 
-    function handleSendReport() {
+    async function handleSendReport() {
       if (isSubmittingAction) return;
       const ym = document.getElementById('reportMonth').value;
       if (!ym) {
@@ -1079,15 +1124,16 @@
       setBusyState(true, ['btnSendReport']);
       showToast(`正在產生 ${ym} 月報表並通知主管...`, 'ok');
 
-      google.script.run
-        .withSuccessHandler(res => {
-          setBusyState(false, ['btnSendReport']);
-          showToast(res && res.message ? res.message : '報表處理完成', !(res && res.success) ? 'error' : 'ok');
-        })
-        .withFailureHandler(err => {
-          handleRpcError(err, '產生月報表失敗');
-        })
-        .sendMonthlyReportWithPin(ym, verifiedSupervisorPin);
+      try {
+        const res = await apiPost('sendMonthlyReportWithPin', {
+          customYearMonth: ym,
+          pin: verifiedSupervisorPin
+        });
+        setBusyState(false, ['btnSendReport']);
+        showToast(res && res.message ? res.message : '報表處理完成', !(res && res.success) ? 'error' : 'ok');
+      } catch (err) {
+        handleRpcError(err, '產生月報表失敗');
+      }
     }
 
     window.onload = initApp;
