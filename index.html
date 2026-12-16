@@ -131,7 +131,7 @@
         <div id="liveTime" class="text-4xl font-extrabold text-slate-800 tracking-wider my-1.5">--:--:--</div>
 
         <div id="shiftRuleInfo" class="mt-2 p-2.5 bg-emerald-50/80 border border-emerald-200/80 rounded-xl text-xs text-emerald-900 text-left leading-relaxed">
-          基準 <strong>08:30</strong> 上班、<strong>17:30</strong> 下班（共 9 小時），提早以 <strong>08:00</strong> 為最早計算基準，遲到寬限 <strong>30 分鐘</strong>（逾 09:00:59 標示<strong>「已遲到」</strong>並依實際時間計算），下班需補足應出勤時數。
+          基準 <strong>08:30</strong> 上班、<strong>17:30</strong> 下班，扣午休 <strong>60 分鐘</strong>後應出勤 <strong>8</strong> 小時；提早以 <strong>08:00</strong> 為最早計算基準，遲到寬限 <strong>30 分鐘</strong>（逾 09:00:59 標示<strong>「已遲到」</strong>）。台灣行事曆假日／週末不計一般上班時間與遲到。
         </div>
         <div id="expectedOutBanner" class="hidden mt-2 p-2.5 bg-sky-50 border border-sky-200 rounded-xl text-xs text-sky-900 font-semibold text-left"></div>
 
@@ -589,6 +589,13 @@
       return dt;
     }
 
+    function isWeekendYmd_(ymdStr) {
+      const dt = parseDateOnlyToUtcDay_(ymdStr);
+      if (!dt) return false;
+      const day = dt.getUTCDay(); // 0=Sun, 6=Sat
+      return day === 0 || day === 6;
+    }
+
     function onManualLeaveDaysInput() {
       isLeaveDaysManualOverride = true;
       const hintEl = document.getElementById('leaveEstimateHint');
@@ -622,7 +629,6 @@
       let detailDesc = '';
 
       if (dayDiff === 0) {
-        // 同一天請假
         if (startPeriod === 'full' && endPeriod === 'full') {
           totalDays = 1.0;
           detailDesc = '單日全天';
@@ -631,7 +637,6 @@
           detailDesc = '單日半天';
         }
       } else {
-        // 跨天請假：首日依開始時段、末日依結束時段、中間天數皆為 1.0 日
         const middleDays = Math.max(0, dayDiff - 1);
         totalDays = startVal + middleDays + endVal;
         const startLabel = startPeriod === 'half' ? '半天(0.5)' : '全天(1.0)';
@@ -755,23 +760,36 @@
       return String(n).padStart(2, '0');
     }
 
+    /**
+     * 與後端 evaluateDailyAttendance_ 對齊：
+     * - 總跨度 = (基準下班 - 基準上班)（例如 08:30 ~ 17:30 = 540 分鐘 = 9 小時）
+     * - 應出勤工時 = 總跨度 - 午休分鐘數（例如扣 60 分鐘午休 = 480 分鐘 = 8.0 小時）
+     */
     function updateShiftRuleBanner(cfg) {
       if (!cfg) return;
       const sh = pad2(cfg.workStartHour ?? 8);
       const sm = pad2(cfg.workStartMinute ?? 30);
       const eh = pad2(cfg.workEndHour ?? 17);
       const em = pad2(cfg.workEndMinute ?? 30);
-      const earlyGrace = cfg.earlyGraceMinutes ?? 30;
-      const lateGrace = cfg.lateGraceMinutes ?? 30;
+      const earlyGrace = Math.max(0, Number(cfg.earlyGraceMinutes ?? 30));
+      const lateGrace = Math.max(0, Number(cfg.lateGraceMinutes ?? 30));
+      const lunchBreak = Math.max(0, Number(cfg.lunchBreakMinutes ?? 60));
 
-      const startMinTotal = (cfg.workStartHour ?? 8) * 60 + (cfg.workStartMinute ?? 30);
-      const endMinTotal = (cfg.workEndHour ?? 17) * 60 + (cfg.workEndMinute ?? 30);
+      const startMinTotal = (Number(cfg.workStartHour ?? 8)) * 60 + (Number(cfg.workStartMinute ?? 30));
+      const endMinTotal = (Number(cfg.workEndHour ?? 17)) * 60 + (Number(cfg.workEndMinute ?? 30));
       const earliestMinTotal = Math.max(0, startMinTotal - earlyGrace);
       const earliestStr = `${pad2(Math.floor(earliestMinTotal / 60))}:${pad2(earliestMinTotal % 60)}`;
-      const reqHours = Math.max(0, (endMinTotal - startMinTotal) / 60);
+
+      const reqWorkMin = Math.max(0, (endMinTotal - startMinTotal) - lunchBreak);
+      const reqHours = Math.round((reqWorkMin / 60) * 10) / 10;
+
+      const lateDeadlineTotal = startMinTotal + lateGrace;
+      const lateDeadlineStr = `${pad2(Math.floor(lateDeadlineTotal / 60))}:${pad2(lateDeadlineTotal % 60)}:59`;
+
+      const lunchText = lunchBreak > 0 ? `扣午休 <strong>${lunchBreak} 分鐘</strong>後應出勤 <strong>${reqHours}</strong> 小時` : `應出勤 <strong>${reqHours}</strong> 小時`;
 
       document.getElementById('shiftRuleInfo').innerHTML =
-        `基準 <strong>${sh}:${sm}</strong> 上班、<strong>${eh}:${em}</strong> 下班（應出勤 <strong>${reqHours}</strong> 小時），提早以 <strong>${earliestStr}</strong> 為最早計算基準，遲到寬限 <strong>${lateGrace} 分鐘</strong>（逾 09:00:59 標示<strong>「已遲到」</strong>並依實際時間計算），下班需補足應出勤時數。`;
+        `基準 <strong>${sh}:${sm}</strong> 上班、<strong>${eh}:${em}</strong> 下班（${lunchText}）；提早以 <strong>${earliestStr}</strong> 為最早計算基準，遲到寬限 <strong>${lateGrace} 分鐘</strong>（逾 ${lateDeadlineStr} 標示<strong>「已遲到」</strong>）。<strong>台灣行事曆假日／週末</strong>不計一般上班時間與遲到。`;
     }
 
     function updateExpectedOutFromLogs(logs, cfg) {
@@ -785,9 +803,15 @@
       const todayKey = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
 
       let earliestInDate = null;
+      let hasHolidayLogToday = false;
+
       logs.forEach(l => {
-        if (l.type === '上班' && String(l.time || '').startsWith(todayKey)) {
-          const parsed = new Date(String(l.time).replace(' ', 'T') + '+08:00');
+        const tStr = String(l.time || '');
+        if (tStr.startsWith(todayKey) && `${l.status || ''} ${l.note || ''}`.includes('台灣行事曆假日')) {
+          hasHolidayLogToday = true;
+        }
+        if (l.type === '上班' && tStr.startsWith(todayKey)) {
+          const parsed = new Date(tStr.replace(' ', 'T') + '+08:00');
           if (!isNaN(parsed.getTime())) {
             if (!earliestInDate || parsed.getTime() < earliestInDate.getTime()) {
               earliestInDate = parsed;
@@ -801,11 +825,23 @@
         return;
       }
 
+      const inStr = `${pad2(earliestInDate.getHours())}:${pad2(earliestInDate.getMinutes())}:${pad2(earliestInDate.getSeconds())}`;
+
+      if (hasHolidayLogToday || isWeekendYmd_(todayKey)) {
+        banner.textContent = `🎌 今日最早上班 ${inStr}｜台灣行事曆假日／週末不計一般應下班時間與遲到`;
+        banner.classList.remove('hidden');
+        return;
+      }
+
       const startMinTotal = ((cfg && cfg.workStartHour) ?? 8) * 60 + ((cfg && cfg.workStartMinute) ?? 30);
       const endMinTotal = ((cfg && cfg.workEndHour) ?? 17) * 60 + ((cfg && cfg.workEndMinute) ?? 30);
-      const earlyGrace = (cfg && cfg.earlyGraceMinutes) ?? 30;
+      const earlyGrace = Math.max(0, Number((cfg && cfg.earlyGraceMinutes) ?? 30));
+      const lunchBreak = Math.max(0, Number((cfg && cfg.lunchBreakMinutes) ?? 60));
+
       const earliestAllowedMin = Math.max(0, startMinTotal - earlyGrace);
-      const requiredMs = Math.max(0, (endMinTotal - startMinTotal) * 60 * 1000);
+      const baseWorkMin = Math.max(0, (endMinTotal - startMinTotal) - lunchBreak);
+      const requiredSpanMs = (baseWorkMin + lunchBreak) * 60 * 1000;
+      const reqHours = Math.round((baseWorkMin / 60) * 10) / 10;
 
       const actualInMin = earliestInDate.getHours() * 60 + earliestInDate.getMinutes() + earliestInDate.getSeconds() / 60;
       const effectiveInMin = Math.max(actualInMin, earliestAllowedMin);
@@ -813,15 +849,13 @@
       const effSecTotal = Math.round(effectiveInMin * 60);
       effectiveStartDate.setHours(Math.floor(effSecTotal / 3600), Math.floor((effSecTotal % 3600) / 60), effSecTotal % 60, 0);
 
-      const expectedOut = new Date(effectiveStartDate.getTime() + requiredMs);
-
-      const inStr = `${pad2(earliestInDate.getHours())}:${pad2(earliestInDate.getMinutes())}:${pad2(earliestInDate.getSeconds())}`;
+      const expectedOut = new Date(effectiveStartDate.getTime() + requiredSpanMs);
       const outStr = `${pad2(expectedOut.getHours())}:${pad2(expectedOut.getMinutes())}`;
       const cappedNote = actualInMin < earliestAllowedMin
         ? `（提早以 ${pad2(Math.floor(earliestAllowedMin / 60))}:${pad2(earliestAllowedMin % 60)} 起算）`
         : '';
 
-      banner.textContent = `🕒 今日最早上班 ${inStr}${cappedNote}｜需補足工時，預估應下班時間 ${outStr}`;
+      banner.textContent = `🕒 今日最早上班 ${inStr}${cappedNote}｜應出勤 ${reqHours} 小時，預估應下班時間 ${outStr}`;
       banner.classList.remove('hidden');
     }
 
@@ -910,10 +944,17 @@
         return;
       }
       box.innerHTML = logs.map(l => {
-        const isLate = `${l.status || ''} ${l.note || ''}`.includes('已遲到');
-        const lateBadge = isLate
-          ? '<span class="ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">已遲到</span>'
-          : '';
+        const combinedText = `${l.status || ''} ${l.note || ''}`;
+        const isHolidayLog = combinedText.includes('台灣行事曆假日');
+        const isLate = !isHolidayLog && combinedText.includes('已遲到');
+
+        let extraBadge = '';
+        if (isHolidayLog) {
+          extraBadge = '<span class="ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800">假日</span>';
+        } else if (isLate) {
+          extraBadge = '<span class="ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">已遲到</span>';
+        }
+
         const locClass = l.status === '公司範圍內'
           ? 'bg-emerald-100 text-emerald-700'
           : 'bg-amber-100 text-amber-700';
@@ -921,7 +962,7 @@
         return `
           <div class="flex justify-between items-center gap-2 border-b border-slate-100 pb-2 last:border-0 last:pb-0">
             <div class="min-w-0">
-              <span class="font-bold text-slate-700">[${escapeHtml(l.type)}]</span> ${escapeHtml(l.time)}${lateBadge}
+              <span class="font-bold text-slate-700">[${escapeHtml(l.type)}]</span> ${escapeHtml(l.time)}${extraBadge}
               ${l.note ? `<div class="text-slate-500 mt-0.5 truncate">${escapeHtml(l.note)}</div>` : ''}
             </div>
             <span class="px-2.5 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${locClass}">${escapeHtml(l.status)}</span>
@@ -937,6 +978,8 @@
         styleClass = 'bg-red-50 text-red-700 border border-red-200';
       } else if (mode === 'late') {
         styleClass = 'bg-rose-50 text-rose-800 border-2 border-rose-500 font-semibold';
+      } else if (mode === 'holiday') {
+        styleClass = 'bg-sky-50 text-sky-900 border border-sky-300 font-semibold';
       } else if (mode === 'warn') {
         styleClass = 'bg-amber-50 text-amber-900 border border-amber-300';
       }
@@ -1035,10 +1078,13 @@
           return showToast((res && res.message) || '打卡失敗', 'error');
         }
         const msgText = String(res.message || '');
-        const isLate = Boolean(res.isLate) || msgText.includes('已遲到');
-        const isShortOut = type === '下班' && msgText.includes('尚未達應下班時間');
+        const isHoliday = Boolean(res.isHoliday) || msgText.includes('台灣行事曆假日');
+        const isLate = !isHoliday && (Boolean(res.isLate) || msgText.includes('已遲到'));
+        const isShortOut = !isHoliday && type === '下班' && msgText.includes('尚未達應下班時間');
 
-        if (isLate) {
+        if (isHoliday) {
+          showToast(msgText, 'holiday');
+        } else if (isLate) {
           showToast(msgText, 'late');
         } else if (isShortOut) {
           showToast(msgText, 'warn');
