@@ -368,8 +368,6 @@
   <script>
     const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbxecrMNEv6iQe_hs5lxpZ3VCbljGAybTXAdkuJpludGUsDQOPGOm49lXDElLhselO76/exec';
     const EMAIL_STORAGE_KEY = 'ATT_EMP_EMAIL';
-    const CONFIG_CACHE_KEY = 'ATT_INITIAL_CONFIG_V1';
-    const CONFIG_CACHE_TTL_MS = 10 * 60 * 1000; // 10 分鐘
 
     let appConfig = {};
     let currentAuthId = '';
@@ -380,37 +378,10 @@
     let isSubmittingAction = false;
     let isLoggingInLine = false;
     let isLeaveDaysManualOverride = false;
-    let currentRecentLogs = [];
-
-    function sessionGet(key) {
-      try { return window.sessionStorage.getItem(key) || ''; } catch (e) { return ''; }
-    }
-
-    function sessionSet(key, val) {
-      try { window.sessionStorage.setItem(key, val); return true; } catch (e) { return false; }
-    }
-
-    function readCachedInitialConfig_() {
-      const raw = sessionGet(CONFIG_CACHE_KEY);
-      if (!raw) return null;
-      try {
-        const parsed = JSON.parse(raw);
-        if (!parsed || !parsed.data || !parsed.ts) return null;
-        if (Date.now() - Number(parsed.ts) > CONFIG_CACHE_TTL_MS) return null;
-        return parsed.data;
-      } catch (e) {
-        return null;
-      }
-    }
-
-    function writeCachedInitialConfig_(cfg) {
-      if (!cfg || typeof cfg !== 'object') return;
-      sessionSet(CONFIG_CACHE_KEY, JSON.stringify({ ts: Date.now(), data: cfg }));
-    }
 
     function apiGet(apiName, params = {}) {
       if (!GAS_API_URL || GAS_API_URL.includes('REPLACE_WITH_YOUR_DEPLOYMENT_ID')) {
-        return Promise.reject(new Error('尚未設定 GAS_API_URL'));
+        return Promise.reject(new Error('尚未設定 GAS_API_URL（請填入 Google Apps Script 部署的 /exec 網址）'));
       }
       const url = new URL(GAS_API_URL);
       url.searchParams.set('api', apiName);
@@ -420,15 +391,22 @@
         }
       });
 
-      return fetch(url.toString(), { method: 'GET', redirect: 'follow' }).then(async resp => {
+      return fetch(url.toString(), {
+        method: 'GET',
+        redirect: 'follow'
+      }).then(async resp => {
         const text = await resp.text();
-        try { return JSON.parse(text); } catch (e) { throw new Error(`後端回傳非 JSON 格式（HTTP ${resp.status}）`); }
+        try {
+          return JSON.parse(text);
+        } catch (e) {
+          throw new Error(`後端回傳非 JSON 格式（HTTP ${resp.status}）`);
+        }
       });
     }
 
     function apiPost(action, data = {}) {
       if (!GAS_API_URL || GAS_API_URL.includes('REPLACE_WITH_YOUR_DEPLOYMENT_ID')) {
-        return Promise.reject(new Error('尚未設定 GAS_API_URL'));
+        return Promise.reject(new Error('尚未設定 GAS_API_URL（請填入 Google Apps Script 部署的 /exec 網址）'));
       }
       return fetch(GAS_API_URL, {
         method: 'POST',
@@ -437,34 +415,53 @@
         redirect: 'follow'
       }).then(async resp => {
         const text = await resp.text();
-        try { return JSON.parse(text); } catch (e) { throw new Error(`後端回傳非 JSON 格式（HTTP ${resp.status}）`); }
+        try {
+          return JSON.parse(text);
+        } catch (e) {
+          throw new Error(`後端回傳非 JSON 格式（HTTP ${resp.status}）`);
+        }
       });
     }
 
     function storageGet(key) {
-      try { return window.localStorage.getItem(key) || ''; } catch (e) { return ''; }
+      try {
+        return window.localStorage.getItem(key) || '';
+      } catch (e) {
+        return '';
+      }
     }
 
     function storageSet(key, val) {
-      try { window.localStorage.setItem(key, val); return true; } catch (e) { return false; }
+      try {
+        window.localStorage.setItem(key, val);
+        return true;
+      } catch (e) {
+        return false;
+      }
     }
 
     function escapeHtml(str) {
       return String(str ?? '')
-        .replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>')
-        .replace(/"/g, '"').replace(/'/g, ''');
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
     function setLineLoginButtonVisible(visible) {
       const show = Boolean(visible);
-      document.getElementById('btnHeaderLineLogin')?.classList.toggle('hidden', !show);
-      document.getElementById('btnToastLineLogin')?.classList.toggle('hidden', !show);
+      const headerBtn = document.getElementById('btnHeaderLineLogin');
+      const toastBtn = document.getElementById('btnToastLineLogin');
+      if (headerBtn) headerBtn.classList.toggle('hidden', !show);
+      if (toastBtn) toastBtn.classList.toggle('hidden', !show);
     }
 
     function setLineLoginButtonBusy(busy) {
       isLoggingInLine = Boolean(busy);
-      ['btnHeaderLineLogin', 'btnToastLineLogin'].forEach(id => {
-        const btn = document.getElementById(id);
+      const headerBtn = document.getElementById('btnHeaderLineLogin');
+      const toastBtn = document.getElementById('btnToastLineLogin');
+      [headerBtn, toastBtn].forEach(btn => {
         if (!btn) return;
         btn.disabled = Boolean(busy);
         btn.textContent = busy ? '前往 LINE 登入中...' : '使用 LINE 登入';
@@ -472,12 +469,22 @@
     }
 
     function triggerLineLogin() {
-      if (isLoggingInLine || !window.liff) return;
-      if (liff.isLoggedIn()) return setLineLoginButtonVisible(false);
+      if (isLoggingInLine) return;
+      if (!window.liff) {
+        return showToast('LINE LIFF SDK 尚未載入，請重新整理頁面。', 'error', false);
+      }
+      if (liff.isLoggedIn()) {
+        setLineLoginButtonVisible(false);
+        return;
+      }
+
       setLineLoginButtonBusy(true);
-      try { liff.login({ redirectUri: window.location.href }); } catch (err) {
+      try {
+        liff.login({ redirectUri: window.location.href });
+      } catch (err) {
+        console.error('LIFF login error:', err);
         setLineLoginButtonBusy(false);
-        showToast('無法開啟 LINE 登入畫面，請改由 LINE 開啟。', 'error', true);
+        showToast('無法開啟 LINE 登入畫面，請確認 LIFF Endpoint URL 設定或改由 LINE 開啟。', 'error', true);
       }
     }
 
@@ -497,20 +504,31 @@
 
     function handleRpcError(err, fallbackMsg = '系統執行發生錯誤，請稍後再試。') {
       setBusyState(false);
-      const detail = (err && err.message) ? String(err.message) : '';
+      const detail = (err && err.message) ? String(err.message) : (err ? String(err) : '');
       showToast(detail ? `${fallbackMsg}（${detail}）` : fallbackMsg, 'error');
     }
 
     async function initLineAuth(liffId) {
       const badge = document.getElementById('authBadge');
       const targetLiffId = String(liffId || '').trim();
-      if (!targetLiffId || !window.liff) {
-        badge.textContent = '⚠️ 尚未設定 LIFF_ID 或 SDK 未載入';
+
+      if (!targetLiffId) {
+        badge.textContent = '⚠️ 尚未設定 LIFF_ID';
+        setLineLoginButtonVisible(false);
+        showToast('後端 CONFIG.LIFF_ID 尚未設定，請先填入您的 LINE LIFF ID。', 'error', false);
+        return '';
+      }
+
+      if (!window.liff) {
+        badge.textContent = '⚠️ LINE LIFF SDK 載入失敗';
+        setLineLoginButtonVisible(false);
+        showToast('LINE LIFF SDK 載入失敗，請檢查網路或重新整理頁面。', 'error', false);
         return '';
       }
 
       try {
         await liff.init({ liffId: targetLiffId });
+
         if (!liff.isLoggedIn()) {
           if (liff.isInClient()) {
             setLineLoginButtonVisible(false);
@@ -520,98 +538,160 @@
           }
           badge.textContent = '⚠️ 尚未登入 LINE 帳號';
           setLineLoginButtonVisible(true);
-          showToast('尚未登入 LINE 帳號，請點擊「使用 LINE 登入」。', 'warn', true);
+          showToast('尚未登入 LINE 帳號，請點擊「使用 LINE 登入」或透過 LINE 開啟此頁面。', 'warn', true);
           return '';
         }
 
         setLineLoginButtonVisible(false);
         setLineLoginButtonBusy(false);
+
         const profile = await liff.getProfile();
-        lineUserId = profile?.userId ? String(profile.userId).trim() : '';
-        lineDisplayName = profile?.displayName ? String(profile.displayName).trim() : '';
+        lineUserId = (profile && profile.userId) ? String(profile.userId).trim() : '';
+        lineDisplayName = (profile && profile.displayName) ? String(profile.displayName).trim() : '';
+
         if (!lineUserId) {
           badge.textContent = '⚠️ 無法取得 LINE ID';
           setLineLoginButtonVisible(true);
           return '';
         }
+
         badge.textContent = `LINE ID 綁定已啟用（${lineUserId.slice(0, 10)}...）`;
         return lineUserId;
       } catch (err) {
+        console.error('LIFF init error:', err);
+        const errDetail = (err && err.message) ? `（${err.message}）` : '';
         badge.textContent = '⚠️ LINE ID 初始化失敗';
         setLineLoginButtonVisible(true);
-        showToast(`LINE ID 初始化失敗（${err?.message || ''}）。`, 'error', true);
+        showToast(`LINE ID 初始化失敗${errDetail}。請確認 LINE Developers 的 LIFF ID 與 Endpoint URL（目前 GitHub Pages 網址）是否一致。`, 'error', true);
         return '';
       }
     }
 
     function lockEmployeeNameInput(locked, hintText) {
-      document.getElementById('empName').readOnly = Boolean(locked);
-      if (hintText) document.getElementById('bindHint').textContent = hintText;
+      const nameInput = document.getElementById('empName');
+      const hintEl = document.getElementById('bindHint');
+      nameInput.readOnly = Boolean(locked);
+      if (hintText) {
+        hintEl.textContent = hintText;
+      }
     }
 
     function parseDateOnlyToUtcDay_(dateStr) {
       const m = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
       if (!m) return null;
-      const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-      return (dt.getUTCFullYear() === Number(m[1]) && dt.getUTCMonth() === Number(m[2]) - 1 && dt.getUTCDate() === Number(m[3])) ? dt : null;
+      const y = Number(m[1]);
+      const mo = Number(m[2]) - 1;
+      const d = Number(m[3]);
+      const dt = new Date(Date.UTC(y, mo, d));
+      if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo || dt.getUTCDate() !== d) {
+        return null;
+      }
+      return dt;
     }
 
     function isWeekendYmd_(ymdStr) {
       const dt = parseDateOnlyToUtcDay_(ymdStr);
-      return dt ? (dt.getUTCDay() === 0 || dt.getUTCDay() === 6) : false;
+      if (!dt) return false;
+      const day = dt.getUTCDay(); // 0=Sun, 6=Sat
+      return day === 0 || day === 6;
     }
 
     function onManualLeaveDaysInput() {
       isLeaveDaysManualOverride = true;
       const hintEl = document.getElementById('leaveEstimateHint');
-      const v = Number(document.getElementById('leaveDays').value);
-      if (hintEl && !isNaN(v) && v > 0) {
-        hintEl.textContent = `已手動調整為 ${v.toFixed(1)} 日`;
-        hintEl.classList.remove('hidden');
+      if (hintEl) {
+        const v = Number(document.getElementById('leaveDays').value);
+        if (!isNaN(v) && v > 0) {
+          hintEl.textContent = `已手動調整為 ${v.toFixed(1)} 日`;
+          hintEl.classList.remove('hidden');
+        }
       }
     }
 
+    /**
+     * 依開始日期/時段與結束日期/時段計算請假天數（以日為單位，最小 0.5 日）
+     */
     function calculateLeaveDaysFromDates_(startDateStr, startPeriod, endDateStr, endPeriod, minDays) {
       const startDt = parseDateOnlyToUtcDay_(startDateStr);
       const endDt = parseDateOnlyToUtcDay_(endDateStr);
-      if (!startDt || !endDt) return { valid: false, message: '' };
-      if (endDt.getTime() < startDt.getTime()) return { valid: false, message: '⚠️ 結束日期不可早於開始日期' };
+      if (!startDt || !endDt) {
+        return { valid: false, message: '' };
+      }
+      if (endDt.getTime() < startDt.getTime()) {
+        return { valid: false, message: '⚠️ 結束日期不可早於開始日期' };
+      }
 
-      const dayDiff = Math.round((endDt.getTime() - startDt.getTime()) / 86400000);
+      const startVal = startPeriod === 'half' ? 0.5 : 1.0;
+      const endVal = endPeriod === 'half' ? 0.5 : 1.0;
+      const dayDiff = Math.round((endDt.getTime() - startDt.getTime()) / (24 * 3600 * 1000));
+
       let totalDays = 0;
       let detailDesc = '';
+
       if (dayDiff === 0) {
-        totalDays = (startPeriod === 'full' && endPeriod === 'full') ? 1.0 : 0.5;
-        detailDesc = totalDays === 1.0 ? '單日全天' : '單日半天';
+        if (startPeriod === 'full' && endPeriod === 'full') {
+          totalDays = 1.0;
+          detailDesc = '單日全天';
+        } else {
+          totalDays = 0.5;
+          detailDesc = '單日半天';
+        }
       } else {
-        const startVal = startPeriod === 'half' ? 0.5 : 1.0;
-        const endVal = endPeriod === 'half' ? 0.5 : 1.0;
         const middleDays = Math.max(0, dayDiff - 1);
         totalDays = startVal + middleDays + endVal;
-        detailDesc = middleDays > 0 ? `起日(${startVal}) + 中間${middleDays}日 + 迄日(${endVal})` : `起日(${startVal}) + 迄日(${endVal})`;
+        const startLabel = startPeriod === 'half' ? '半天(0.5)' : '全天(1.0)';
+        const endLabel = endPeriod === 'half' ? '半天(0.5)' : '全天(1.0)';
+        detailDesc = middleDays > 0
+          ? `起日${startLabel} + 中間${middleDays}日 + 迄日${endLabel}`
+          : `起日${startLabel} + 迄日${endLabel}`;
       }
+
       totalDays = Math.max(minDays, Math.round(totalDays * 10) / 10);
-      return { valid: true, days: totalDays, detailDesc };
+      return {
+        valid: true,
+        days: totalDays,
+        detailDesc
+      };
     }
 
     function autoEstimateLeaveDays(forceOverride = false) {
-      const sDate = document.getElementById('leaveStartDate').value;
-      const eDate = document.getElementById('leaveEndDate').value;
-      const sPeriod = document.getElementById('leaveStartPeriod').value;
-      const ePeriod = document.getElementById('leaveEndPeriod').value;
+      const startDateEl = document.getElementById('leaveStartDate');
+      const endDateEl = document.getElementById('leaveEndDate');
+      const startPeriodEl = document.getElementById('leaveStartPeriod');
+      const endPeriodEl = document.getElementById('leaveEndPeriod');
       const daysEl = document.getElementById('leaveDays');
       const hintEl = document.getElementById('leaveEstimateHint');
-      if (!sDate || !eDate) return hintEl?.classList.add('hidden');
 
-      const calc = calculateLeaveDaysFromDates_(sDate, sPeriod, eDate, ePeriod, Number(appConfig.minLeaveDays ?? 0.5));
-      if (!calc.valid) {
-        if (hintEl && calc.message) { hintEl.textContent = calc.message; hintEl.classList.remove('hidden'); }
+      if (!startDateEl || !endDateEl || !daysEl) return;
+
+      const sDate = startDateEl.value;
+      const eDate = endDateEl.value;
+      const sPeriod = startPeriodEl ? startPeriodEl.value : 'full';
+      const ePeriod = endPeriodEl ? endPeriodEl.value : 'full';
+
+      if (!sDate || !eDate) {
+        if (hintEl) hintEl.classList.add('hidden');
         return;
       }
+
+      const minDays = Number(appConfig.minLeaveDays ?? 0.5);
+      const calc = calculateLeaveDaysFromDates_(sDate, sPeriod, eDate, ePeriod, minDays);
+
+      if (!calc.valid) {
+        if (hintEl && calc.message) {
+          hintEl.textContent = calc.message;
+          hintEl.classList.remove('hidden');
+        } else if (hintEl) {
+          hintEl.classList.add('hidden');
+        }
+        return;
+      }
+
       if (!isLeaveDaysManualOverride || forceOverride) {
         daysEl.value = calc.days.toFixed(1);
         isLeaveDaysManualOverride = false;
       }
+
       if (hintEl) {
         hintEl.textContent = `${calc.detailDesc} → 自動計算 ${calc.days.toFixed(1)} 日`;
         hintEl.classList.remove('hidden');
@@ -619,8 +699,13 @@
     }
 
     function bindLeaveAutoCalcEvents() {
-      ['leaveStartDate', 'leaveStartPeriod', 'leaveEndDate', 'leaveEndPeriod'].forEach(id => {
-        const el = document.getElementById(id);
+      const controls = [
+        document.getElementById('leaveStartDate'),
+        document.getElementById('leaveStartPeriod'),
+        document.getElementById('leaveEndDate'),
+        document.getElementById('leaveEndPeriod')
+      ];
+      controls.forEach(el => {
         if (!el) return;
         el.addEventListener('change', () => autoEstimateLeaveDays(true));
         el.addEventListener('input', () => autoEstimateLeaveDays(true));
@@ -640,31 +725,48 @@
     function refreshGPS() {
       const gpsText = document.getElementById('gpsText');
       const btnGps = document.getElementById('btnRefreshGps');
-      if (!navigator.geolocation) return (gpsText.textContent = '⚠️ 瀏覽器不支援 GPS 定位');
+      if (!navigator.geolocation) {
+        gpsText.textContent = '⚠️ 瀏覽器不支援 GPS 定位';
+        return;
+      }
       gpsText.textContent = '📍 正在取得 GPS 座標...';
       if (btnGps) btnGps.disabled = true;
 
       navigator.geolocation.getCurrentPosition(
         pos => {
           if (btnGps) btnGps.disabled = false;
-          currentCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: Math.round(pos.coords.accuracy || 0) };
-          gpsText.textContent = `📍 已定位 (${currentCoords.lat.toFixed(5)}, ${currentCoords.lng.toFixed(5)}${currentCoords.accuracy > 0 ? `，誤差約 ±${currentCoords.accuracy}m` : ''})`;
+          const acc = Math.round(pos.coords.accuracy || 0);
+          currentCoords = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: acc
+          };
+          const accText = acc > 0 ? `，誤差約 ±${acc}m` : '';
+          gpsText.textContent = `📍 已定位 (${currentCoords.lat.toFixed(5)}, ${currentCoords.lng.toFixed(5)}${accText})`;
         },
         err => {
           if (btnGps) btnGps.disabled = false;
           currentCoords = null;
-          gpsText.textContent = `⚠️ ${err?.code === 1 ? '定位權限已拒絕' : '定位失敗，請允許定位權限'}`;
+          const reason = err && err.code === 1
+            ? '定位權限已拒絕，請至瀏覽器或 LINE 設定開啟定位'
+            : (err && err.code === 3 ? '定位逾時，請移動至訊號較佳處後再試' : '定位失敗，請允許定位權限後再試');
+          gpsText.textContent = `⚠️ ${reason}`;
         },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
       );
     }
 
-    function pad2(n) { return String(n).padStart(2, '0'); }
+    function pad2(n) {
+      return String(n).padStart(2, '0');
+    }
 
-    function applyConfigToUI(cfg) {
+    /**
+     * 與後端 evaluateDailyAttendance_ 對齊：
+     * - 總跨度 = (基準下班 - 基準上班)（例如 08:30 ~ 17:30 = 540 分鐘 = 9 小時）
+     * - 應出勤工時 = 總跨度 - 午休分鐘數（例如扣 60 分鐘午休 = 480 分鐘 = 8.0 小時）
+     */
+    function updateShiftRuleBanner(cfg) {
       if (!cfg) return;
-      appConfig = cfg;
-      document.getElementById('mgrEmailDisplay').textContent = appConfig.supervisorEmail || '';
       const sh = pad2(cfg.workStartHour ?? 8);
       const sm = pad2(cfg.workStartMinute ?? 30);
       const eh = pad2(cfg.workEndHour ?? 17);
@@ -673,90 +775,131 @@
       const lateGrace = Math.max(0, Number(cfg.lateGraceMinutes ?? 30));
       const lunchBreak = Math.max(0, Number(cfg.lunchBreakMinutes ?? 60));
 
-      const startMinTotal = Number(cfg.workStartHour ?? 8) * 60 + Number(cfg.workStartMinute ?? 30);
-      const endMinTotal = Number(cfg.workEndHour ?? 17) * 60 + Number(cfg.workEndMinute ?? 30);
+      const startMinTotal = (Number(cfg.workStartHour ?? 8)) * 60 + (Number(cfg.workStartMinute ?? 30));
+      const endMinTotal = (Number(cfg.workEndHour ?? 17)) * 60 + (Number(cfg.workEndMinute ?? 30));
       const earliestMinTotal = Math.max(0, startMinTotal - earlyGrace);
       const earliestStr = `${pad2(Math.floor(earliestMinTotal / 60))}:${pad2(earliestMinTotal % 60)}`;
-      const reqHours = Math.round((Math.max(0, (endMinTotal - startMinTotal) - lunchBreak) / 60) * 10) / 10;
+
+      const reqWorkMin = Math.max(0, (endMinTotal - startMinTotal) - lunchBreak);
+      const reqHours = Math.round((reqWorkMin / 60) * 10) / 10;
+
       const lateDeadlineTotal = startMinTotal + lateGrace;
       const lateDeadlineStr = `${pad2(Math.floor(lateDeadlineTotal / 60))}:${pad2(lateDeadlineTotal % 60)}:59`;
 
-      document.getElementById('shiftRuleInfo').innerHTML =
-        `基準 <strong>${sh}:${sm}</strong> 上班、<strong>${eh}:${em}</strong> 下班（扣午休 <strong>${lunchBreak} 分鐘</strong>後應出勤 <strong>${reqHours}</strong> 小時）；提早以 <strong>${earliestStr}</strong> 為最早計算基準，遲到寬限 <strong>${lateGrace} 分鐘</strong>（逾 ${lateDeadlineStr} 標示<strong>「已遲到」</strong>）。<strong>台灣行事曆假日／週末</strong>不計一般上班時間與遲到。`;
+      const lunchText = lunchBreak > 0 ? `扣午休 <strong>${lunchBreak} 分鐘</strong>後應出勤 <strong>${reqHours}</strong> 小時` : `應出勤 <strong>${reqHours}</strong> 小時`;
 
-      if (cfg.minLeaveDays) {
-        const input = document.getElementById('leaveDays');
-        input.min = cfg.minLeaveDays;
-        if (Number(input.value) < Number(cfg.minLeaveDays)) input.value = Number(cfg.minLeaveDays).toFixed(1);
-      }
+      document.getElementById('shiftRuleInfo').innerHTML =
+        `基準 <strong>${sh}:${sm}</strong> 上班、<strong>${eh}:${em}</strong> 下班（${lunchText}）；提早以 <strong>${earliestStr}</strong> 為最早計算基準，遲到寬限 <strong>${lateGrace} 分鐘</strong>（逾 ${lateDeadlineStr} 標示<strong>「已遲到」</strong>）。<strong>台灣行事曆假日／週末</strong>不計一般上班時間與遲到。`;
     }
 
     function updateExpectedOutFromLogs(logs, cfg) {
       const banner = document.getElementById('expectedOutBanner');
-      if (!logs?.length) return banner.classList.add('hidden');
+      if (!logs || !logs.length) {
+        banner.classList.add('hidden');
+        return;
+      }
 
       const now = new Date();
       const todayKey = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+
       let earliestInDate = null;
       let hasHolidayLogToday = false;
 
       logs.forEach(l => {
         const tStr = String(l.time || '');
-        if (tStr.startsWith(todayKey) && `${l.status || ''} ${l.note || ''}`.includes('台灣行事曆假日')) hasHolidayLogToday = true;
+        if (tStr.startsWith(todayKey) && `${l.status || ''} ${l.note || ''}`.includes('台灣行事曆假日')) {
+          hasHolidayLogToday = true;
+        }
         if (l.type === '上班' && tStr.startsWith(todayKey)) {
           const parsed = new Date(tStr.replace(' ', 'T') + '+08:00');
-          if (!isNaN(parsed.getTime()) && (!earliestInDate || parsed.getTime() < earliestInDate.getTime())) earliestInDate = parsed;
+          if (!isNaN(parsed.getTime())) {
+            if (!earliestInDate || parsed.getTime() < earliestInDate.getTime()) {
+              earliestInDate = parsed;
+            }
+          }
         }
       });
 
-      if (!earliestInDate) return banner.classList.add('hidden');
-      const inStr = `${pad2(earliestInDate.getHours())}:${pad2(earliestInDate.getMinutes())}:${pad2(earliestInDate.getSeconds())}`;
-      if (hasHolidayLogToday || isWeekendYmd_(todayKey)) {
-        banner.textContent = `🎌 今日最早上班 ${inStr}｜台灣行事曆假日／週末不計一般應下班時間與遲到`;
-        return banner.classList.remove('hidden');
+      if (!earliestInDate) {
+        banner.classList.add('hidden');
+        return;
       }
 
-      const startMinTotal = ((cfg?.workStartHour) ?? 8) * 60 + ((cfg?.workStartMinute) ?? 30);
-      const endMinTotal = ((cfg?.workEndHour) ?? 17) * 60 + ((cfg?.workEndMinute) ?? 30);
-      const earlyGrace = Math.max(0, Number((cfg?.earlyGraceMinutes) ?? 30));
-      const lunchBreak = Math.max(0, Number((cfg?.lunchBreakMinutes) ?? 60));
+      const inStr = `${pad2(earliestInDate.getHours())}:${pad2(earliestInDate.getMinutes())}:${pad2(earliestInDate.getSeconds())}`;
+
+      if (hasHolidayLogToday || isWeekendYmd_(todayKey)) {
+        banner.textContent = `🎌 今日最早上班 ${inStr}｜台灣行事曆假日／週末不計一般應下班時間與遲到`;
+        banner.classList.remove('hidden');
+        return;
+      }
+
+      const startMinTotal = ((cfg && cfg.workStartHour) ?? 8) * 60 + ((cfg && cfg.workStartMinute) ?? 30);
+      const endMinTotal = ((cfg && cfg.workEndHour) ?? 17) * 60 + ((cfg && cfg.workEndMinute) ?? 30);
+      const earlyGrace = Math.max(0, Number((cfg && cfg.earlyGraceMinutes) ?? 30));
+      const lunchBreak = Math.max(0, Number((cfg && cfg.lunchBreakMinutes) ?? 60));
+
       const earliestAllowedMin = Math.max(0, startMinTotal - earlyGrace);
       const baseWorkMin = Math.max(0, (endMinTotal - startMinTotal) - lunchBreak);
+      const requiredSpanMs = (baseWorkMin + lunchBreak) * 60 * 1000;
       const reqHours = Math.round((baseWorkMin / 60) * 10) / 10;
 
       const actualInMin = earliestInDate.getHours() * 60 + earliestInDate.getMinutes() + earliestInDate.getSeconds() / 60;
-      const effSecTotal = Math.round(Math.max(actualInMin, earliestAllowedMin) * 60);
+      const effectiveInMin = Math.max(actualInMin, earliestAllowedMin);
       const effectiveStartDate = new Date(earliestInDate.getTime());
+      const effSecTotal = Math.round(effectiveInMin * 60);
       effectiveStartDate.setHours(Math.floor(effSecTotal / 3600), Math.floor((effSecTotal % 3600) / 60), effSecTotal % 60, 0);
-      const expectedOut = new Date(effectiveStartDate.getTime() + (baseWorkMin + lunchBreak) * 60000);
 
-      banner.textContent = `🕒 今日最早上班 ${inStr}｜應出勤 ${reqHours} 小時，預估應下班時間 ${pad2(expectedOut.getHours())}:${pad2(expectedOut.getMinutes())}`;
+      const expectedOut = new Date(effectiveStartDate.getTime() + requiredSpanMs);
+      const outStr = `${pad2(expectedOut.getHours())}:${pad2(expectedOut.getMinutes())}`;
+      const cappedNote = actualInMin < earliestAllowedMin
+        ? `（提早以 ${pad2(Math.floor(earliestAllowedMin / 60))}:${pad2(earliestAllowedMin % 60)} 起算）`
+        : '';
+
+      banner.textContent = `🕒 今日最早上班 ${inStr}${cappedNote}｜應出勤 ${reqHours} 小時，預估應下班時間 ${outStr}`;
       banner.classList.remove('hidden');
     }
 
     async function refreshEmployeeProfile() {
       if (!lineUserId) {
         lockEmployeeNameInput(false, '尚未取得 LINE ID，請先使用 LINE 登入。');
-        currentRecentLogs = [];
         renderRecentLogs([]);
         updateExpectedOutFromLogs([], appConfig);
         return;
       }
 
       try {
-        const res = await apiGet('getEmployeeProfile', { lineId: lineUserId, authId: currentAuthId });
-        if (res?.employee) {
-          if (!document.getElementById('empName').value) document.getElementById('empName').value = res.employee.name;
-          if (!document.getElementById('empEmail').value) document.getElementById('empEmail').value = res.employee.email || storageGet(EMAIL_STORAGE_KEY);
-          lockEmployeeNameInput(true, `已綁定「${res.employee.name}」（LINE ID：${lineUserId.slice(0, 10)}...）。`);
+        const res = await apiGet('getEmployeeProfile', {
+          lineId: lineUserId,
+          authId: currentAuthId
+        });
+
+        if (res && res.employee) {
+          if (!document.getElementById('empName').value) {
+            document.getElementById('empName').value = res.employee.name;
+          }
+          if (!document.getElementById('empEmail').value) {
+            document.getElementById('empEmail').value = res.employee.email || storageGet(EMAIL_STORAGE_KEY);
+          }
+          lockEmployeeNameInput(
+            true,
+            `已綁定「${res.employee.name}」（LINE ID：${lineUserId.slice(0, 10)}...）。`
+          );
         } else {
           const savedEmail = storageGet(EMAIL_STORAGE_KEY);
-          if (savedEmail && !document.getElementById('empEmail').value) document.getElementById('empEmail').value = savedEmail;
-          lockEmployeeNameInput(false, '尚未綁定此 LINE 帳號｜首次打卡將綁定您的 LINE ID。');
+          if (savedEmail && !document.getElementById('empEmail').value) {
+            document.getElementById('empEmail').value = savedEmail;
+          }
+          let rebindNote = '｜首次打卡將綁定您的 LINE ID';
+          if (res && res.pendingRebindName) {
+            rebindNote = `｜偵測到「${res.pendingRebindName}」已重設綁定，輸入姓名即可重新綁定此 LINE 帳號`;
+          } else if (res && Number(res.pendingRebindCount) > 1) {
+            rebindNote = `｜目前有 ${res.pendingRebindCount} 位員工處於重設待綁定狀態，請輸入您的真實姓名以完成綁定`;
+          }
+          lockEmployeeNameInput(false, `尚未綁定此 LINE 帳號${rebindNote}。`);
         }
-        currentRecentLogs = Array.isArray(res?.recentLogs) ? res.recentLogs : [];
-        renderRecentLogs(currentRecentLogs);
-        updateExpectedOutFromLogs(currentRecentLogs, appConfig);
+
+        renderRecentLogs(res ? res.recentLogs : []);
+        updateExpectedOutFromLogs(res ? res.recentLogs : [], appConfig);
       } catch (err) {
         handleRpcError(err, '讀取員工資料失敗');
       }
@@ -769,29 +912,23 @@
 
       const d = new Date();
       d.setMonth(d.getMonth() - 1);
-      document.getElementById('reportMonth').value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-
-      const cachedCfg = readCachedInitialConfig_();
-      if (cachedCfg) {
-        applyConfigToUI(cachedCfg);
-        // 有快取時先啟動 LIFF，背景同步最新設定
-        apiGet('getInitialConfig').then(freshCfg => {
-          if (freshCfg && typeof freshCfg === 'object') {
-            writeCachedInitialConfig_(freshCfg);
-            applyConfigToUI(freshCfg);
-          }
-        }).catch(() => {});
-        const uid = await initLineAuth(cachedCfg.liffId);
-        currentAuthId = uid;
-        await refreshEmployeeProfile();
-        return;
-      }
+      document.getElementById('reportMonth').value = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
 
       try {
         const cfg = await apiGet('getInitialConfig');
-        writeCachedInitialConfig_(cfg);
-        applyConfigToUI(cfg);
-        const uid = await initLineAuth(cfg?.liffId);
+        appConfig = cfg || {};
+        document.getElementById('mgrEmailDisplay').textContent = appConfig.supervisorEmail || '';
+        updateShiftRuleBanner(appConfig);
+
+        if (appConfig.minLeaveDays) {
+          const leaveDaysInput = document.getElementById('leaveDays');
+          leaveDaysInput.min = appConfig.minLeaveDays;
+          if (Number(leaveDaysInput.value) < Number(appConfig.minLeaveDays)) {
+            leaveDaysInput.value = Number(appConfig.minLeaveDays).toFixed(1);
+          }
+        }
+
+        const uid = await initLineAuth(appConfig.liffId);
         currentAuthId = uid;
         await refreshEmployeeProfile();
       } catch (err) {
@@ -802,15 +939,26 @@
 
     function renderRecentLogs(logs) {
       const box = document.getElementById('recentLogs');
-      if (!logs?.length) return (box.innerHTML = '<p class="text-slate-400">尚無打卡紀錄</p>');
+      if (!logs || logs.length === 0) {
+        box.innerHTML = '<p class="text-slate-400">尚無打卡紀錄</p>';
+        return;
+      }
       box.innerHTML = logs.map(l => {
-        const combined = `${l.status || ''} ${l.note || ''}`;
-        const isHolidayLog = combined.includes('台灣行事曆假日');
-        const isLate = !isHolidayLog && combined.includes('已遲到');
-        const extraBadge = isHolidayLog
-          ? '<span class="ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800">假日</span>'
-          : (isLate ? '<span class="ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">已遲到</span>' : '');
-        const locClass = l.status === '公司範圍內' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700';
+        const combinedText = `${l.status || ''} ${l.note || ''}`;
+        const isHolidayLog = combinedText.includes('台灣行事曆假日');
+        const isLate = !isHolidayLog && combinedText.includes('已遲到');
+
+        let extraBadge = '';
+        if (isHolidayLog) {
+          extraBadge = '<span class="ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800">假日</span>';
+        } else if (isLate) {
+          extraBadge = '<span class="ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-600 text-white">已遲到</span>';
+        }
+
+        const locClass = l.status === '公司範圍內'
+          ? 'bg-emerald-100 text-emerald-700'
+          : 'bg-amber-100 text-amber-700';
+
         return `
           <div class="flex justify-between items-center gap-2 border-b border-slate-100 pb-2 last:border-0 last:pb-0">
             <div class="min-w-0">
@@ -825,42 +973,58 @@
     function showToast(msg, mode = 'ok', showLoginBtn = false) {
       const box = document.getElementById('toastBox');
       const t = document.getElementById('toast');
-      const styleMap = {
-        error: 'bg-red-50 text-red-700 border border-red-200',
-        true: 'bg-red-50 text-red-700 border border-red-200',
-        late: 'bg-rose-50 text-rose-800 border-2 border-rose-500 font-semibold',
-        holiday: 'bg-sky-50 text-sky-900 border border-sky-300 font-semibold',
-        warn: 'bg-amber-50 text-amber-900 border border-amber-300',
-        ok: 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-      };
+      let styleClass = 'bg-emerald-50 text-emerald-800 border border-emerald-200';
+      if (mode === 'error' || mode === true) {
+        styleClass = 'bg-red-50 text-red-700 border border-red-200';
+      } else if (mode === 'late') {
+        styleClass = 'bg-rose-50 text-rose-800 border-2 border-rose-500 font-semibold';
+      } else if (mode === 'holiday') {
+        styleClass = 'bg-sky-50 text-sky-900 border border-sky-300 font-semibold';
+      } else if (mode === 'warn') {
+        styleClass = 'bg-amber-50 text-amber-900 border border-amber-300';
+      }
+
       t.textContent = msg;
-      box.className = `mb-4 p-3.5 rounded-2xl text-sm shadow-sm ${styleMap[String(mode)] || styleMap.ok}`;
+      box.className = `mb-4 p-3.5 rounded-2xl text-sm shadow-sm ${styleClass}`;
       document.getElementById('btnToastLineLogin').classList.toggle('hidden', !showLoginBtn);
       box.classList.remove('hidden');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     function syncManagerVisibility() {
-      const isUnlocked = !(appConfig?.supervisorPinRequired) || Boolean(verifiedSupervisorPin);
+      const pinNeeded = Boolean(appConfig && appConfig.supervisorPinRequired);
+      const isUnlocked = !pinNeeded || Boolean(verifiedSupervisorPin);
       document.getElementById('mgrAuthCard').classList.toggle('hidden', isUnlocked);
       document.getElementById('mgrMainContent').classList.toggle('hidden', !isUnlocked);
-      if (isUnlocked) { loadPending(); loadEmployeeBindings(); }
+      if (isUnlocked) {
+        loadPending();
+        loadEmployeeBindings();
+      }
     }
 
     async function unlockManager() {
       if (isSubmittingAction) return;
       const inputPin = document.getElementById('mgrPinInput').value.trim();
-      if (!inputPin) return showToast('請先輸入主管驗證碼', 'error');
+      if (!inputPin) {
+        return showToast('請先輸入主管驗證碼', 'error');
+      }
       setBusyState(true, ['btnUnlockMgr']);
+      showToast('驗證主管身分中...', 'ok');
+
       try {
         const res = await apiGet('getPendingRequests', { pin: inputPin });
         setBusyState(false, ['btnUnlockMgr']);
-        if (!res?.success) return showToast(res?.message || '主管驗證碼錯誤', 'error');
+        if (!res || !res.success) {
+          verifiedSupervisorPin = '';
+          return showToast((res && res.message) || '主管驗證碼錯誤', 'error');
+        }
         verifiedSupervisorPin = inputPin;
         document.getElementById('mgrPinInput').value = '';
-        syncManagerVisibility();
-        renderPendingList(res.list || []);
+        document.getElementById('mgrAuthCard').classList.add('hidden');
+        document.getElementById('mgrMainContent').classList.remove('hidden');
         showToast('主管驗證通過', 'ok');
+        renderPendingList(res.list || []);
+        await loadEmployeeBindings();
       } catch (err) {
         handleRpcError(err, '驗證主管身分失敗');
       }
@@ -879,7 +1043,9 @@
         document.getElementById('tab-' + k).classList.toggle('nav-tile-active', k === tab);
       });
       document.getElementById('empInfoCard').classList.toggle('hidden', tab === 'manager');
-      if (tab === 'manager') syncManagerVisibility();
+      if (tab === 'manager') {
+        syncManagerVisibility();
+      }
     }
 
     async function handleClock(type) {
@@ -888,10 +1054,9 @@
       const name = document.getElementById('empName').value.trim();
       const email = document.getElementById('empEmail').value.trim();
       if (!name) return showToast('請先輸入員工姓名', 'error');
-      if (!currentCoords) return showToast('尚未取得 GPS 座標，請點擊「重新定位」', 'error');
+      if (!currentCoords) return showToast('尚未取得 GPS 座標，請點擊「重新定位」並允許定位權限', 'error');
       if (email) storageSet(EMAIL_STORAGE_KEY, email);
 
-      const noteVal = document.getElementById('clockNote').value.trim();
       setBusyState(true, ['btnClockIn', 'btnClockOut']);
       showToast('打卡傳送中...', 'ok');
 
@@ -899,37 +1064,36 @@
         const res = await apiPost('submitClockIn', {
           payload: {
             name, email, type,
-            authId: lineUserId, lineUserId, lineDisplayName,
-            lat: currentCoords.lat, lng: currentCoords.lng, accuracy: currentCoords.accuracy ?? null,
-            note: noteVal
+            authId: lineUserId,
+            lineUserId,
+            lineDisplayName,
+            lat: currentCoords.lat,
+            lng: currentCoords.lng,
+            accuracy: currentCoords.accuracy ?? null,
+            note: document.getElementById('clockNote').value.trim()
           }
         });
         setBusyState(false, ['btnClockIn', 'btnClockOut']);
-        if (!res?.success) return showToast(res?.message || '打卡失敗', 'error');
-
+        if (!res || !res.success) {
+          return showToast((res && res.message) || '打卡失敗', 'error');
+        }
         const msgText = String(res.message || '');
         const isHoliday = Boolean(res.isHoliday) || msgText.includes('台灣行事曆假日');
         const isLate = !isHoliday && (Boolean(res.isLate) || msgText.includes('已遲到'));
         const isShortOut = !isHoliday && type === '下班' && msgText.includes('尚未達應下班時間');
 
-        showToast(msgText, isHoliday ? 'holiday' : (isLate ? 'late' : (isShortOut ? 'warn' : 'ok')));
-
-        // 樂觀更新最近打卡紀錄與預估下班時間
-        const rec = res.record || {};
-        const nowStr = `${new Date().getFullYear()}-${pad2(new Date().getMonth() + 1)}-${pad2(new Date().getDate())} ${pad2(new Date().getHours())}:${pad2(new Date().getMinutes())}:${pad2(new Date().getSeconds())}`;
-        const optimisticLog = {
-          time: rec.time || nowStr,
-          type: rec.type || type,
-          status: rec.status || '定位處理中',
-          note: isHoliday ? `台灣行事曆假日${noteVal ? '｜' + noteVal : ''}` : (isLate ? `已遲到${noteVal ? '｜' + noteVal : ''}` : noteVal)
-        };
-        currentRecentLogs = [optimisticLog, ...currentRecentLogs].slice(0, 10);
-        renderRecentLogs(currentRecentLogs);
-        updateExpectedOutFromLogs(currentRecentLogs, appConfig);
+        if (isHoliday) {
+          showToast(msgText, 'holiday');
+        } else if (isLate) {
+          showToast(msgText, 'late');
+        } else if (isShortOut) {
+          showToast(msgText, 'warn');
+        } else {
+          showToast(msgText, 'ok');
+        }
 
         document.getElementById('clockNote').value = '';
-        // 背景同步伺服器最新紀錄
-        refreshEmployeeProfile();
+        await refreshEmployeeProfile();
       } catch (err) {
         handleRpcError(err, '打卡傳送失敗');
       }
@@ -937,7 +1101,7 @@
 
     async function handleLeave() {
       if (isSubmittingAction) return;
-      if (!lineUserId) return showToast('尚未取得 LINE ID，請先使用 LINE 登入', 'error', true);
+      if (!lineUserId) return showToast('尚未取得 LINE ID，請先使用 LINE 登入後再申請', 'error', true);
       const name = document.getElementById('empName').value.trim();
       const email = document.getElementById('empEmail').value.trim();
       const startDateStr = document.getElementById('leaveStartDate').value;
@@ -947,31 +1111,56 @@
       const days = Number(document.getElementById('leaveDays').value);
       const minDays = Number(appConfig.minLeaveDays ?? 0.5);
       const reason = document.getElementById('leaveReason').value.trim();
-      if (!name || !email || !startDateStr || !endDateStr || !reason) return showToast('請完整填寫請假欄位', 'error');
+
+      if (!name || !email || !startDateStr || !endDateStr || !reason) {
+        return showToast('請完整填寫姓名、通知信箱、開始/結束日期與事由', 'error');
+      }
 
       const startDt = parseDateOnlyToUtcDay_(startDateStr);
       const endDt = parseDateOnlyToUtcDay_(endDateStr);
-      if (!startDt || !endDt || endDt.getTime() < startDt.getTime()) return showToast('結束日期不可早於開始日期', 'error');
-      if (isNaN(days) || days < minDays) return showToast(`請假天數最少為 ${minDays} 日`, 'error');
+      if (!startDt || !endDt || endDt.getTime() < startDt.getTime()) {
+        return showToast('結束日期不可早於開始日期', 'error');
+      }
+      if (isNaN(days) || days < minDays) {
+        return showToast(`請假天數最少為 ${minDays} 日`, 'error');
+      }
+
+      const startLabel = startPeriod === 'half' ? '半天' : '全天';
+      const endLabel = endPeriod === 'half' ? '半天' : '全天';
+      const startTime = `${startDateStr} (${startLabel})`;
+      const endTime = `${endDateStr} (${endLabel})`;
 
       storageSet(EMAIL_STORAGE_KEY, email);
       setBusyState(true, ['btnSubmitLeave']);
+      showToast('請假單送出中...', 'ok');
+
       try {
         const res = await apiPost('submitLeaveRequest', {
           payload: {
-            name, email, authId: lineUserId, lineUserId, lineDisplayName,
+            name, email,
+            authId: lineUserId,
+            lineUserId,
+            lineDisplayName,
             leaveType: document.getElementById('leaveType').value,
-            startTime: `${startDateStr} (${startPeriod === 'half' ? '半天' : '全天'})`,
-            endTime: `${endDateStr} (${endPeriod === 'half' ? '半天' : '全天'})`,
-            days, reason
+            startTime,
+            endTime,
+            days: days,
+            reason
           }
         });
         setBusyState(false, ['btnSubmitLeave']);
-        showToast(res?.message || '處理完成', !res?.success ? 'error' : 'ok');
-        if (res?.success) {
+        showToast(res && res.message ? res.message : '處理完成', !(res && res.success) ? 'error' : 'ok');
+        if (res && res.success) {
           isLeaveDaysManualOverride = false;
           document.getElementById('leaveReason').value = '';
-          document.getElementById('leaveEstimateHint')?.classList.add('hidden');
+          document.getElementById('leaveStartDate').value = '';
+          document.getElementById('leaveEndDate').value = '';
+          document.getElementById('leaveStartPeriod').value = 'full';
+          document.getElementById('leaveEndPeriod').value = 'full';
+          document.getElementById('leaveDays').value = minDays.toFixed(1);
+          const hintEl = document.getElementById('leaveEstimateHint');
+          if (hintEl) hintEl.classList.add('hidden');
+          await refreshEmployeeProfile();
         }
       } catch (err) {
         handleRpcError(err, '請假單送出失敗');
@@ -980,23 +1169,36 @@
 
     async function handleMissed() {
       if (isSubmittingAction) return;
-      if (!lineUserId) return showToast('尚未取得 LINE ID，請先使用 LINE 登入', 'error', true);
+      if (!lineUserId) return showToast('尚未取得 LINE ID，請先使用 LINE 登入後再申請', 'error', true);
       const name = document.getElementById('empName').value.trim();
       const email = document.getElementById('empEmail').value.trim();
       const date = document.getElementById('missedDate').value;
       const time = document.getElementById('missedTime').value;
       const reason = document.getElementById('missedReason').value.trim();
-      if (!name || !email || !date || !time || !reason) return showToast('請完整填寫補打卡欄位', 'error');
+      if (!name || !email || !date || !time || !reason) return showToast('請完整填寫姓名、通知信箱、補卡日期時間與原因', 'error');
 
       storageSet(EMAIL_STORAGE_KEY, email);
       setBusyState(true, ['btnSubmitMissed']);
+      showToast('補打卡申請送出中...', 'ok');
+
       try {
         const res = await apiPost('submitMissedPunch', {
-          payload: { name, email, authId: lineUserId, lineUserId, lineDisplayName, date, time, punchType: document.getElementById('missedType').value, reason }
+          payload: {
+            name, email,
+            authId: lineUserId,
+            lineUserId,
+            lineDisplayName,
+            date, time,
+            punchType: document.getElementById('missedType').value,
+            reason
+          }
         });
         setBusyState(false, ['btnSubmitMissed']);
-        showToast(res?.message || '處理完成', !res?.success ? 'error' : 'ok');
-        if (res?.success) document.getElementById('missedReason').value = '';
+        showToast(res && res.message ? res.message : '處理完成', !(res && res.success) ? 'error' : 'ok');
+        if (res && res.success) {
+          document.getElementById('missedReason').value = '';
+          await refreshEmployeeProfile();
+        }
       } catch (err) {
         handleRpcError(err, '補打卡申請送出失敗');
       }
@@ -1004,7 +1206,10 @@
 
     function renderPendingList(list) {
       const box = document.getElementById('pendingList');
-      if (!list?.length) return (box.innerHTML = '<p class="text-slate-400 text-center py-4">目前沒有待審核案件</p>');
+      if (!list || !list.length) {
+        box.innerHTML = '<p class="text-slate-400 text-center py-4">目前沒有待審核案件</p>';
+        return;
+      }
       box.innerHTML = list.map(item => `
         <div class="border border-slate-200 rounded-2xl p-3.5 space-y-2.5 bg-slate-50/40">
           <div class="flex justify-between items-center gap-2">
@@ -1013,8 +1218,14 @@
           </div>
           <p class="text-xs text-slate-600">${escapeHtml(item.detail)}</p>
           <div class="flex gap-2.5 pt-1">
-            <button type="button" data-type="${escapeHtml(item.type)}" data-id="${escapeHtml(item.id)}" data-decision="已核准" onclick="onReviewBtnClick(this)" class="review-action-btn btn-press flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2.5 rounded-xl">核准</button>
-            <button type="button" data-type="${escapeHtml(item.type)}" data-id="${escapeHtml(item.id)}" data-decision="已駁回" onclick="onReviewBtnClick(this)" class="review-action-btn btn-press flex-1 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold py-2.5 rounded-xl">駁回</button>
+            <button type="button" data-type="${escapeHtml(item.type)}" data-id="${escapeHtml(item.id)}" data-decision="已核准" onclick="onReviewBtnClick(this)" class="review-action-btn btn-press flex-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2.5 rounded-xl flex items-center justify-center gap-1 shadow-sm">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>
+              核准
+            </button>
+            <button type="button" data-type="${escapeHtml(item.type)}" data-id="${escapeHtml(item.id)}" data-decision="已駁回" onclick="onReviewBtnClick(this)" class="review-action-btn btn-press flex-1 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold py-2.5 rounded-xl flex items-center justify-center gap-1 shadow-sm">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path></svg>
+              駁回
+            </button>
           </div>
         </div>`).join('');
     }
@@ -1024,28 +1235,42 @@
       box.innerHTML = '載入中...';
       try {
         const res = await apiGet('getPendingRequests', { pin: verifiedSupervisorPin });
-        if (!res?.success) return (box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml(res?.message || '讀取失敗')}</p>`);
+        if (!res || !res.success) {
+          box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml((res && res.message) || '無法載入待審核清單')}</p>`;
+          return;
+        }
         renderPendingList(res.list || []);
       } catch (err) {
-        box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml(err?.message || '讀取失敗')}</p>`;
+        box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml((err && err.message) || '讀取待審核清單失敗')}</p>`;
       }
     }
 
     function onReviewBtnClick(btn) {
-      if (btn) doReview(btn.getAttribute('data-type') || '', btn.getAttribute('data-id') || '', btn.getAttribute('data-decision') || '');
+      if (!btn) return;
+      doReview(
+        btn.getAttribute('data-type') || '',
+        btn.getAttribute('data-id') || '',
+        btn.getAttribute('data-decision') || ''
+      );
     }
 
     async function doReview(type, id, decision) {
       if (isSubmittingAction) return;
-      const note = prompt(`確認將單號 ${id} 標記為「${decision}」？（可輸入審核備註）`);
+      const note = prompt(`確認將單號 ${id} 標記為「${decision}」？（可輸入審核備註，或直接按確定）`);
       if (note === null) return;
+
       setBusyState(true);
+      showToast('審核處理中...', 'ok');
+
       try {
-        const res = await apiPost('processReviewWithPin', { type, id, decision, note, pin: verifiedSupervisorPin });
+        const res = await apiPost('processReviewWithPin', {
+          type, id, decision, note,
+          pin: verifiedSupervisorPin
+        });
         setBusyState(false);
-        showToast(res?.message || '審核完成', !res?.success ? 'error' : 'ok');
+        showToast(res && res.message ? res.message : '審核完成', !(res && res.success) ? 'error' : 'ok');
         await loadPending();
-        refreshEmployeeProfile();
+        await refreshEmployeeProfile();
       } catch (err) {
         handleRpcError(err, '審核處理失敗');
       }
@@ -1056,42 +1281,63 @@
       box.innerHTML = '載入中...';
       try {
         const res = await apiGet('getEmployeeBindings', { pin: verifiedSupervisorPin });
-        if (!res?.success) return (box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml(res?.message || '讀取失敗')}</p>`);
+        if (!res || !res.success) {
+          box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml((res && res.message) || '無法載入員工綁定名單')}</p>`;
+          return;
+        }
         const list = res.list || [];
-        if (!list.length) return (box.innerHTML = '<p class="text-slate-400 text-center py-3">尚無綁定資料</p>');
+        if (!list.length) {
+          box.innerHTML = '<p class="text-slate-400 text-center py-3">尚無已登記員工綁定資料</p>';
+          return;
+        }
         box.innerHTML = list.map(emp => {
           const isReset = String(emp.status || '').includes('重設');
+          const badgeClass = isReset
+            ? 'bg-amber-100 text-amber-800'
+            : 'bg-emerald-100 text-emerald-700';
           return `
             <div class="border border-slate-200 rounded-2xl p-3 flex items-center justify-between gap-3 bg-slate-50/40">
               <div class="min-w-0">
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="font-bold text-slate-800">${escapeHtml(emp.name)}</span>
-                  <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${isReset ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'}">${escapeHtml(emp.status)}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${badgeClass}">${escapeHtml(emp.status)}</span>
                 </div>
                 <div class="text-xs text-slate-500 mt-0.5 truncate">LINE ID：${escapeHtml(emp.devicePreview)}｜更新：${escapeHtml(emp.updatedAt || '-')}</div>
               </div>
-              <button type="button" data-emp-name="${escapeHtml(emp.name)}" onclick="onResetBindingClick(this)" class="reset-bind-btn btn-press bg-white border border-amber-300 hover:bg-amber-50 text-amber-800 text-xs font-bold px-3 py-2 rounded-xl shrink-0">重設綁定</button>
+              <button type="button" data-emp-name="${escapeHtml(emp.name)}" onclick="onResetBindingClick(this)" class="reset-bind-btn btn-press bg-white border border-amber-300 hover:bg-amber-50 text-amber-800 text-xs font-bold px-3 py-2 rounded-xl shrink-0">
+                重設綁定
+              </button>
             </div>`;
         }).join('');
       } catch (err) {
-        box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml(err?.message || '讀取失敗')}</p>`;
+        box.innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml((err && err.message) || '讀取員工綁定名單失敗')}</p>`;
       }
     }
 
     function onResetBindingClick(btn) {
-      if (btn) handleResetBinding(btn.getAttribute('data-emp-name') || '');
+      if (!btn) return;
+      handleResetBinding(btn.getAttribute('data-emp-name') || '');
     }
 
     async function handleResetBinding(targetName) {
-      if (isSubmittingAction || !targetName) return;
-      if (!confirm(`確定要重設「${targetName}」的 LINE 綁定嗎？`)) return;
+      if (isSubmittingAction) return;
+      if (!targetName) return;
+      if (!confirm(`確定要重設「${targetName}」的 LINE 綁定嗎？重設後該員工下次打卡將自動重新綁定目前 LINE 帳號。`)) {
+        return;
+      }
+
       setBusyState(true);
+      showToast(`正在重設「${targetName}」的綁定...`, 'ok');
+
       try {
-        const res = await apiPost('resetEmployeeBinding', { pin: verifiedSupervisorPin, targetName });
+        const res = await apiPost('resetEmployeeBinding', {
+          pin: verifiedSupervisorPin,
+          targetName
+        });
         setBusyState(false);
-        showToast(res?.message || '重設完成', !res?.success ? 'error' : 'ok');
+        showToast(res && res.message ? res.message : '重設完成', !(res && res.success) ? 'error' : 'ok');
         await loadEmployeeBindings();
-        refreshEmployeeProfile();
+        await refreshEmployeeProfile();
       } catch (err) {
         handleRpcError(err, '重設綁定失敗');
       }
@@ -1100,12 +1346,20 @@
     async function handleSendReport() {
       if (isSubmittingAction) return;
       const ym = document.getElementById('reportMonth').value;
-      if (!ym) return showToast('請先選擇報表年月', 'error');
+      if (!ym) {
+        return showToast('請先選擇報表年月', 'error');
+      }
+
       setBusyState(true, ['btnSendReport']);
+      showToast(`正在產生 ${ym} 月報表並通知主管...`, 'ok');
+
       try {
-        const res = await apiPost('sendMonthlyReportWithPin', { customYearMonth: ym, pin: verifiedSupervisorPin });
+        const res = await apiPost('sendMonthlyReportWithPin', {
+          customYearMonth: ym,
+          pin: verifiedSupervisorPin
+        });
         setBusyState(false, ['btnSendReport']);
-        showToast(res?.message || '報表處理完成', !res?.success ? 'error' : 'ok');
+        showToast(res && res.message ? res.message : '報表處理完成', !(res && res.success) ? 'error' : 'ok');
       } catch (err) {
         handleRpcError(err, '產生月報表失敗');
       }
